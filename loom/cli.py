@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 import sys
 from pathlib import Path
 
@@ -76,10 +77,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--list-models", action="store_true", help="list model ids available to your key, then exit"
     )
+    parser.add_argument(
+        "--check", action="store_true", help="one-shot API smoke test: key, endpoint, model, streaming"
+    )
     args = parser.parse_args(argv)
 
     if args.list_models:
         return asyncio.run(list_models(args))
+    if args.check:
+        return asyncio.run(check_api(args))
 
     path = args.session if args.session else (DEMO_SESSION if args.demo else None)
 
@@ -89,6 +95,65 @@ def main(argv: list[str] | None = None) -> int:
         print(summarize(run_headless(path)))
         return 0
     return asyncio.run(run_live(path, args.speed))
+
+
+async def check_api(args) -> int:
+    import httpx
+
+    from .driver.llm import DEFAULT_BASE_URL, DEFAULT_MODEL, _resolve_api_key
+
+    base_url = (args.base_url or _env_or("LOOM_BASE_URL") or DEFAULT_BASE_URL).rstrip("/")
+    model = args.model or _env_or("LOOM_MODEL") or DEFAULT_MODEL
+    try:
+        key = _resolve_api_key(args.api_key_env)
+    except RuntimeError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+
+    print(f"endpoint : {base_url}")
+    print(f"model    : {model}")
+    print(f"key      : set ({key[:8]}…)")
+    client = httpx.AsyncClient(timeout=60, headers={"Authorization": f"Bearer {key}"})
+    try:
+        resp = await client.get(f"{base_url}/models")
+        print(f"models   : HTTP {resp.status_code}" + (" ✓" if resp.status_code == 200 else " ✗"))
+        resp.raise_for_status()
+    except httpx.HTTPError as e:
+        print(f"error    : {e}", file=sys.stderr)
+        return 1
+
+    for label, body in (
+        ("plain    ", {"model": model, "messages": [{"role": "user", "content": "Reply with exactly: OK"}]}),
+        ("streaming", {"model": model, "messages": [{"role": "user", "content": "Reply with exactly: OK"}], "stream": True}),
+        ("tools    ", {"model": model, "messages": [{"role": "user", "content": "hi"}], "tools": [{"type": "function", "function": {"name": "noop", "description": "do nothing", "parameters": {"type": "object", "properties": {}}}}]}),
+    ):
+        try:
+            if "stream" in body:
+                text = ""
+                async with client.stream("POST", f"{base_url}/chat/completions", json=body) as resp:
+                    resp.raise_for_status()
+                    async for line in resp.aiter_lines():
+                        if line.startswith("data:") and "[DONE]" not in line:
+                            try:
+                                delta = json.loads(line[5:]).get("choices", [{}])[0].get("delta", {})
+                                text += delta.get("content") or ""
+                            except json.JSONDecodeError:
+                                pass
+                print(f"{label}: HTTP 200 ✓ reply={text.strip()[:40]!r}")
+            else:
+                resp = await client.post(f"{base_url}/chat/completions", json=body)
+                resp.raise_for_status()
+                reply = resp.json()["choices"][0]["message"].get("content")
+                print(f"{label}: HTTP 200 ✓ reply={(reply or '')[:40]!r}")
+        except httpx.HTTPError as e:
+            detail = ""
+            if isinstance(e, httpx.HTTPStatusError):
+                detail = f" · {e.response.text[:200]}"
+            print(f"{label}: HTTP error ✗ {e}{detail}", file=sys.stderr)
+            return 1
+    print("\nall checks passed — the cockpit should work; run:")
+    print("  uv run loom --driver llm '<task>' --mode steer")
+    return 0
 
 
 async def list_models(args) -> int:
