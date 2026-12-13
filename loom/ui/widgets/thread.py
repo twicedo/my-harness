@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from rich.markup import escape
 from textual.widgets import Static
 
 from ...state import AppState, ThreadEntry
@@ -67,25 +68,26 @@ def render_thread(state: AppState, max_lines: int = MAX_LINES, density: Narratio
 
 def render_entry(entry: ThreadEntry) -> str:
     ts = f"[dim]{entry.session_time:7.1f}[/dim]"
+    text = escape(entry.text)
     if entry.kind == "tool_call":
-        return f"{ts}  [{color('tool')}]{TOOL_GLYPH} tool[/{color('tool')}] {entry.text}"
+        return f"{ts}  [{color('tool')}]{TOOL_GLYPH} tool[/{color('tool')}] {text}"
     if entry.kind == "tool_result":
         glyph = OK_GLYPH if entry.ok else FAIL_GLYPH
         style = color("success") if entry.ok else color("error")
         dur = f" {entry.duration_ms / 1000:.1f}s" if entry.duration_ms is not None else ""
-        return f"{ts}  [{style}]{glyph}[/{style}] [dim]{entry.text}{dur}[/dim]"
+        return f"{ts}  [{style}]{glyph}[/{style}] [dim]{text}{dur}[/dim]"
     if entry.kind == "decision":
-        return f"{ts}  [{color('caution')}]{DECISION_GLYPH} decision[/{color('caution')}] {entry.text}"
+        return f"{ts}  [{color('caution')}]{DECISION_GLYPH} decision[/{color('caution')}] {text}"
     if entry.kind == "note":
-        return f"{ts}  [{color('system')}]{NOTE_GLYPH}[/{color('system')}] {entry.text}"
+        return f"{ts}  [{color('system')}]{NOTE_GLYPH}[/{color('system')}] {text}"
     if entry.kind == "narration":
-        return f"{ts}  [dim]{NARRATION_GLYPH} {entry.text}[/dim]"
+        return f"{ts}  [dim]{NARRATION_GLYPH} {text}[/dim]"
     if entry.kind == "edit":
-        return f"{ts}  [{color('accent')}]{EDIT_GLYPH} edit[/{color('accent')}] {entry.text}"
+        return f"{ts}  [{color('accent')}]{EDIT_GLYPH} edit[/{color('accent')}] {text}"
     if entry.kind == "approval_request":
-        return f"{ts}  [{color('caution')}]? approval[/{color('caution')}] {entry.text}"
+        return f"{ts}  [{color('caution')}]? approval[/{color('caution')}] {text}"
     if entry.kind == "approval":
-        return f"{ts}  [dim]{entry.text}[/dim]"
+        return f"{ts}  [dim]{text}[/dim]"
     if entry.kind in ("whisper", "whisper_delivered"):
-        return f"{ts}  {WHISPER_GLYPH} [italic]{entry.text}[/italic]"
-    return f"{ts}  {entry.text}"
+        return f"{ts}  {WHISPER_GLYPH} [italic]{text}[/italic]"
+    return f"{ts}  {text}"

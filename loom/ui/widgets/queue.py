@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from rich.markup import escape
 from textual.widgets import Static
 
 from ...state import AppState
@@ -39,11 +40,12 @@ def render_queue(state: AppState, expanded: bool = False) -> str:
         badge = f"T{req.tier}"
         style = color("caution") if req.tier < 3 else color("error")
         marker = "▸" if i == 0 else " "
-        lines.append(f"[{style}]{marker} {req.tool}({req.summary}) [{badge}][/{style}]")
+        summary = escape(req.summary)
+        lines.append(f"[{style}]{marker} {escape(req.tool)}({summary}) [{badge}][/{style}]")
         if expanded:
             lines.append(
-                f"  [dim]request {req.request_id} · "
-                + (f"proposal {req.proposal_id}" if req.proposal_id else "no proposal")
+                f"  [dim]request {escape(req.request_id)} · "
+                + (f"proposal {escape(req.proposal_id)}" if req.proposal_id else "no proposal")
                 + "[/dim]"
             )
     lines.append(f"[dim]{HINT}[/dim]")

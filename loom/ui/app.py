@@ -244,9 +244,11 @@ class LoomApp(App):
         self._refresh_all()
 
     def action_ledger(self) -> None:
+        from rich.markup import escape
+
         self.notify(
             "\n".join(
-                f"+{e['added']} −{e['removed']}  {e['path']}  @{e['at']:.0f}s"
+                f"+{e['added']} −{e['removed']}  {escape(e['path'])}  @{e['at']:.0f}s"
                 for e in self.state.ledger
             )
             or "ledger empty",

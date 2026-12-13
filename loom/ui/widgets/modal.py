@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import ClassVar
 
+from rich.markup import escape
 from textual.app import ComposeResult
 from textual.screen import ModalScreen
 from textual.widgets import Static
@@ -49,10 +50,10 @@ def render_modal(req: ApprovalRequestPayload) -> str:
     lines = [
         f"[{color('error')}]DESTRUCTIVE ACTION — approval required[{color('error')}]",
         "",
-        f"tool     : {req.tool}",
-        f"target   : {req.summary}",
+        f"tool     : {escape(req.tool)}",
+        f"target   : {escape(req.summary)}",
         f"tier     : T{req.tier}",
-        f"request  : {req.request_id}",
+        f"request  : {escape(req.request_id)}",
         "",
         "[bold]y[/bold] allow   [bold]n[/bold] deny",
     ]

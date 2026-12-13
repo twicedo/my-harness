@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from rich.markup import escape
 from textual.widgets import Static
 
 from ...state import AppState
@@ -39,6 +40,8 @@ def render_lattice(state: AppState, frame: int = 0) -> str:
         elapsed = ""
         if step.status != "pending" and step.elapsed_s is not None:
             elapsed = f"{step.elapsed_s:.0f}s"
-        title = step.title if step.status != "pending" else f"[dim]{step.title}[/dim]"
+        title = escape(step.title)
+        if step.status == "pending":
+            title = f"[dim]{title}[/dim]"
         lines.append(f"[{style}]{glyph}[/{style}] {title} [dim]{elapsed:>6}[/dim]")
     return "\n".join(lines)
