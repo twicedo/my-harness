@@ -13,24 +13,38 @@ HINT = "y allow · n deny · a always-allow · v view"
 class QueuePane(Static, can_focus=True):
     BORDER_TITLE = "QUEUE"
 
+    def __init__(self, **kwargs) -> None:
+        super().__init__(**kwargs)
+        self.expanded = False
+
     def on_mount(self) -> None:
         self.show(AppState())
 
     def show(self, state: AppState) -> None:
-        self.last_render = render_queue(state)
+        self.last_render = render_queue(state, expanded=self.expanded)
         self.update(self.last_render)
 
+    def toggle_expanded(self) -> None:
+        self.expanded = not self.expanded
 
-def render_queue(state: AppState) -> str:
+
+def render_queue(state: AppState, expanded: bool = False) -> str:
     items = list(state.queue)
     if state.pending_modal is not None:
         items = [state.pending_modal, *items]
     if not items:
         return "[dim]no pending approvals[/dim]"
     lines = []
-    for req in items:
+    for i, req in enumerate(items):
         badge = f"T{req.tier}"
         style = color("caution") if req.tier < 3 else color("error")
-        lines.append(f"[{style}]▸ {req.tool}({req.summary}) [{badge}][/{style}]")
+        marker = "▸" if i == 0 else " "
+        lines.append(f"[{style}]{marker} {req.tool}({req.summary}) [{badge}][/{style}]")
+        if expanded:
+            lines.append(
+                f"  [dim]request {req.request_id} · "
+                + (f"proposal {req.proposal_id}" if req.proposal_id else "no proposal")
+                + "[/dim]"
+            )
     lines.append(f"[dim]{HINT}[/dim]")
     return "\n".join(lines)

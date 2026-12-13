@@ -32,6 +32,7 @@ class StatusBar(Static):
         self.frame = 0
         self.last_event_wall: float | None = None
         self.finished = False
+        self.paused = False
 
     def on_mount(self) -> None:
         self.show(AppState())
@@ -42,6 +43,7 @@ class StatusBar(Static):
             frame=self.frame,
             silence_s=self._silence_s(),
             finished=self.finished,
+            paused=self.paused,
         )
         self.update(self.last_render)
 
@@ -58,10 +60,13 @@ def render_status(
     frame: int = 0,
     silence_s: float | None = None,
     finished: bool = False,
+    paused: bool = False,
 ) -> str:
     parts = []
 
-    if not finished and silence_s is not None and silence_s > SILENCE_SPINNER_S:
+    if paused:
+        parts.append(f"[{color('caution')}]⏸ paused[/{color('caution')}]")
+    elif not finished and silence_s is not None and silence_s > SILENCE_SPINNER_S:
         glyph = SPINNER_FRAMES[frame % len(SPINNER_FRAMES)]
         parts.append(f"[{color('tool')}]{glyph}[/{color('tool')}]")
     elif finished:
