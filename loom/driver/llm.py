@@ -270,7 +270,7 @@ class LLMDriver:
                             {"id": f"s{i + 1:02d}", "title": s["title"], "status": s["status"]}
                             for i, s in enumerate(args.get("steps", []))
                         ]))
-                        outcome, duration_ms = timed_execute(name, args, self.root)
+                        outcome, duration_ms = await asyncio.to_thread(timed_execute, name, args, self.root)
                     else:
                         if tier >= 2 and not self._auto_allowed(name, tier):
                             proposal = None
@@ -294,9 +294,9 @@ class LLMDriver:
                                 denied = True
                                 outcome = None
                             else:
-                                outcome, duration_ms = timed_execute(name, args, self.root)
+                                outcome, duration_ms = await asyncio.to_thread(timed_execute, name, args, self.root)
                         else:
-                            outcome, duration_ms = timed_execute(name, args, self.root)
+                            outcome, duration_ms = await asyncio.to_thread(timed_execute, name, args, self.root)
                     if denied:
                         result_text = "denied by user; do not retry, adapt"
                         ok = False
@@ -420,8 +420,13 @@ class LLMDriver:
         return self.mode == "watch"
 
     async def _wait_approval(self, request_id: str, tool_name: str) -> str:
-        fut = self._approvals.pop(request_id)
-        action = await fut
+        fut = self._approvals.get(request_id)
+        if fut is None:
+            return "deny"
+        try:
+            action = await fut
+        finally:
+            self._approvals.pop(request_id, None)
         if action == "always_allow":
             self._always_allow.add(tool_name)
             return "allow"
