@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import ApprovalModal from "./components/ApprovalModal";
+import ErrorBoundary from "./components/ErrorBoundary";
 import Composer from "./components/Composer";
 import FocusPane from "./components/FocusPane";
 import LatticePane from "./components/LatticePane";
@@ -99,6 +100,7 @@ export default function App() {
   useEffect(() => () => wsRef.current?.close(), []);
 
   return (
+    <ErrorBoundary>
     <div id="cockpit">
       <header id="topbar">
         <span className="logo">LOOM</span>
@@ -150,5 +152,6 @@ export default function App() {
 
       {state.pendingModal && <ApprovalModal request={state.pendingModal} onDecision={decide} />}
     </div>
+    </ErrorBoundary>
   );
 }
