@@ -58,6 +58,10 @@ async def cockpit(ws: WebSocket) -> None:
             kind = msg.get("type")
             if kind == "approval":
                 await driver.submit_approval(str(msg["request_id"]), str(msg["action"]))
+            elif kind == "cancel":
+                cancel = getattr(driver, "cancel_tool", None)
+                if cancel is not None:
+                    await cancel(str(msg["call_id"]))
             elif kind == "whisper":
                 await driver.whisper(str(msg["text"]))
             elif kind == "mode":

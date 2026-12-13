@@ -5,6 +5,8 @@ import Composer from "./components/Composer";
 import FocusPane from "./components/FocusPane";
 import LatticePane from "./components/LatticePane";
 import QueuePane from "./components/QueuePane";
+import RunningPane from "./components/RunningPane";
+import type { RunningTool } from "./components/RunningPane";
 import StatusBar from "./components/StatusBar";
 import ThreadPane from "./components/ThreadPane";
 import { initialState, reduce } from "./reducer";
@@ -69,6 +71,14 @@ export default function App() {
   const whisper = useCallback((text: string) => {
     wsRef.current?.send(JSON.stringify({ type: "whisper", text }));
   }, []);
+
+  const stopTool = useCallback((callId: string) => {
+    wsRef.current?.send(JSON.stringify({ type: "cancel", call_id: callId }));
+  }, []);
+
+  const runningTools: RunningTool[] = Object.values(state.toolCalls)
+    .filter((c) => !state.toolResults[c.call_id])
+    .map((c) => ({ callId: c.call_id, tool: c.tool, summary: c.summary }));
 
   const changeMode = useCallback((m: Mode) => {
     setMode(m);
@@ -149,6 +159,7 @@ export default function App() {
       <main id="grid">
         <FocusPane state={state} />
         <LatticePane state={state} />
+        <RunningPane tools={runningTools} onStop={stopTool} />
         <QueuePane queue={state.queue} busy={!connected} onDecision={decide} />
         <ThreadPane state={state} />
       </main>
