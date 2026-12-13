@@ -63,8 +63,13 @@ OpenAI, Mistral, a local vLLM/Ollama server, and set `LOOM_MODEL`.
 
 `Tab` cycle panes · `y/n` apply/reject ghost edit · `a` always-allow ·
 `v` queue detail · `w` whisper composer · `Esc` pause/resume ·
-`n` narration density (full/beats/silent) · `d` ledger · `u` undo ·
-`1/2/3` mode · `q` quit
+`Esc Esc` timeline scrubber (`↑/↓` walk checkpoints, `b` fork) ·
+`d` change ledger (one diff view) · `u` undo last ledger entry ·
+`n` narration density (full/beats/silent) · `1/2/3` mode · `q` quit
+
+Below 90 columns the layout collapses to a single column (FOCUS + THREAD);
+below 60 it goes chat-only (THREAD + status bar). `NO_COLOR=1` strips all
+color; glyphs carry the meaning.
 
 Approvals block the *tool execution* in the driver, never the UI: tiers 1–2
 sit in the rail, tier 3 opens a modal. Denied actions are reported back to the

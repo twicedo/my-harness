@@ -222,3 +222,10 @@ def undo_last(state: AppState) -> AppState:
     s.added = max(0, state.added - entry["added"])
     s.removed = max(0, state.removed - entry["removed"])
     return s
+
+
+def fork_from(state: AppState, checkpoint_id: str) -> AppState:
+    s = copy.copy(state)
+    s.forks = list(state.forks)
+    s.forks.append({"checkpoint_id": checkpoint_id, "at": state.session_time})
+    return s

@@ -90,3 +90,43 @@ async def test_undo_reverts_last_ledger_entry(tmp_path):
         await pilot.press("u")
         await pilot.pause()
         assert app.state.added == 0 and app.state.ledger == []
+
+
+async def test_d_opens_ledger_screen(tmp_path):
+    session = write_session(tmp_path, GHOST_SESSION)
+    app = LoomApp(FakeAgent(session, speed=100000))
+    async with app.run_test() as pilot:
+        await asyncio.wait_for(app.finished.wait(), timeout=10)
+        await pilot.pause()
+        await pilot.press("y")
+        await pilot.pause()
+        await pilot.press("d")
+        await pilot.pause()
+        from loom.ui.widgets.ledger import LedgerScreen, render_ledger
+
+        assert isinstance(app.screen, LedgerScreen)
+        assert "+1" in render_ledger(app.state)
+        assert "f.ts" in render_ledger(app.state)
+        await pilot.press("escape")
+        await pilot.pause()
+        assert not isinstance(app.screen, LedgerScreen)
+
+
+async def test_responsive_layout_classes(tmp_path):
+    session = write_session(tmp_path, GHOST_SESSION)
+    app = LoomApp(FakeAgent(session, speed=100000))
+    async with app.run_test(size=(120, 40)) as pilot:
+        await pilot.pause()
+        grid = app.query_one("#grid")
+        assert not grid.has_class("layout-single")
+        await pilot.resize_terminal(80, 30)
+        await pilot.pause()
+        assert grid.has_class("layout-single")
+        assert app.layout_mode(80) == "single"
+        await pilot.resize_terminal(50, 24)
+        await pilot.pause()
+        assert grid.has_class("layout-chat")
+        await pilot.resize_terminal(120, 40)
+        await pilot.pause()
+        assert not grid.has_class("layout-single")
+        assert not grid.has_class("layout-chat")

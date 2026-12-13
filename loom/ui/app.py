@@ -22,13 +22,15 @@ from ..events import (
     WhisperPayload,
     next_event_id,
 )
-from ..state import AppState, replay
+from ..state import AppState, fork_from, replay
 from .theme import MIN_CHAT_ONLY, MIN_SINGLE_COLUMN
 from .widgets.composer import Composer
 from .widgets.focus import FocusPane
 from .widgets.lattice import LatticePane
+from .widgets.ledger import LedgerScreen
 from .widgets.modal import ApprovalModal
 from .widgets.queue import QueuePane
+from .widgets.scrubber import ScrubberScreen
 from .widgets.status import StatusBar
 from .widgets.thread import ThreadPane
 
@@ -48,6 +50,15 @@ class LoomApp(App):
     #thread { column-span: 2; }
     #status { height: 1; }
     #composer { height: 1; display: none; }
+    #grid.layout-single { grid-size: 1 2; grid-columns: 1fr; grid-rows: 1fr 1.4fr; }
+    #grid.layout-single #lattice, #grid.layout-single #queue { display: none; }
+    #grid.layout-single #focus { row-span: 1; }
+    #grid.layout-single #thread { column-span: 1; }
+    #grid.layout-chat { grid-size: 1 1; }
+    #grid.layout-chat #focus, #grid.layout-chat #lattice, #grid.layout-chat #queue {
+        display: none;
+    }
+    #grid.layout-chat #thread { column-span: 1; }
     #composer.glyph { width: 2; }
     FocusPane, LatticePane, QueuePane, ThreadPane {
         border: round $panel;
@@ -87,6 +98,7 @@ class LoomApp(App):
         self._pause_gate = asyncio.Event()
         self._pause_gate.set()
         self._modal_open = False
+        self._last_escape = 0.0
 
     def compose(self) -> ComposeResult:
         with Grid(id="grid"):
@@ -101,6 +113,15 @@ class LoomApp(App):
         self.set_interval(TICK_S, self._tick)
         self._refresh_all()
         self._pump()
+
+    def on_resize(self, event) -> None:
+        self._apply_layout(event.size.width)
+
+    def _apply_layout(self, width: int) -> None:
+        grid = self.query_one("#grid")
+        mode = self.layout_mode(width)
+        grid.set_class(mode == "single", "layout-single")
+        grid.set_class(mode == "chat", "layout-chat")
 
     @work(exclusive=True)
     async def _pump(self) -> None:
@@ -167,11 +188,23 @@ class LoomApp(App):
             composer.close()
             self.set_focus(None)
             return
+        now = time.monotonic()
+        if now - self._last_escape < 0.5:
+            self._last_escape = 0.0
+            self.push_screen(ScrubberScreen(self.state), self._on_fork)
+            return
+        self._last_escape = now
         if self._pause_gate.is_set():
             self._pause_gate.clear()
         else:
             self._pause_gate.set()
         self._refresh_all()
+
+    def _on_fork(self, checkpoint_id: str | None) -> None:
+        if checkpoint_id:
+            self.state = fork_from(self.state, checkpoint_id)
+            self.notify(f"forked from {checkpoint_id}", title="FORK")
+            self._refresh_all()
 
     def on_input_submitted(self, event) -> None:
         from textual.widgets import Input
@@ -244,16 +277,7 @@ class LoomApp(App):
         self._refresh_all()
 
     def action_ledger(self) -> None:
-        from rich.markup import escape
-
-        self.notify(
-            "\n".join(
-                f"+{e['added']} −{e['removed']}  {escape(e['path'])}  @{e['at']:.0f}s"
-                for e in self.state.ledger
-            )
-            or "ledger empty",
-            title="LEDGER",
-        )
+        self.push_screen(LedgerScreen(self.state))
 
     def action_undo(self) -> None:
         from ..state import undo_last

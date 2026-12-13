@@ -97,9 +97,30 @@ async def test_escape_pauses_and_resumes(tmp_path):
         await pilot.pause()
         assert app.paused is True
         assert app.query_one("#status").last_render.count("paused") >= 1
+        await asyncio.sleep(0.6)
         await pilot.press("escape")
         await pilot.pause()
         assert app.paused is False
+
+
+async def test_double_escape_opens_scrubber_and_fork(tmp_path):
+    demo = Path(__file__).parents[1] / "loom" / "sessions" / "demo_session.jsonl"
+    app = LoomApp(FakeAgent(str(demo), speed=100000))
+    async with app.run_test() as pilot:
+        await asyncio.wait_for(app.finished.wait(), timeout=10)
+        await pilot.pause()
+        assert len(app.state.checkpoints) >= 2
+        await pilot.press("escape")
+        await pilot.press("escape")
+        await pilot.pause()
+        from loom.ui.widgets.scrubber import ScrubberScreen
+
+        assert isinstance(app.screen, ScrubberScreen)
+        await pilot.press("up")
+        await pilot.press("b")
+        await pilot.pause()
+        assert not isinstance(app.screen, ScrubberScreen)
+        assert len(app.state.forks) == 1
 
 
 def test_v_toggles_queue_detail():
