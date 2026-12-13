@@ -63,3 +63,22 @@ def test_list_models_prints_ids(monkeypatch, capsys):
     assert rc == 0
     out = capsys.readouterr().out
     assert "a-model" in out and "z-model" in out
+
+
+def test_403_hint_names_env_var(tmp_path):
+    from loom.driver.llm import LLMDriver
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(403, json={"status": 403, "title": "Forbidden"}, request=request)
+
+    driver = LLMDriver("task", root=tmp_path, transport=httpx.MockTransport(handler), api_key="test-key")
+    events = asyncio_run(collect(driver))
+    beat = [e for e in events if e.type == "beat"][-1]
+    assert "403" in beat.payload.text and "LOOM_API_KEY" in beat.payload.text
+
+
+def collect(driver):
+    async def _collect() -> list:
+        return [event async for event in driver.events()]
+
+    return _collect()

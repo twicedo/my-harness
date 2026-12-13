@@ -161,6 +161,13 @@ class LLMDriver:
                             " List what your key can see: loom --driver llm --list-models"
                             " (then pass --model <id>)"
                         )
+                    elif e.response.status_code in (401, 403):
+                        hint = (
+                            " — the key LOOM sent was rejected. Check that LOOM_API_KEY"
+                            " (or --api-key-env NAME) holds THIS provider's key in THIS shell:"
+                            " `echo ${LOOM_API_KEY:+set}`; other shells/vars (OPENAI_API_KEY)"
+                            " may hold a different key."
+                        )
                     yield self._event(
                         "beat",
                         BeatPayload(
