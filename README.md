@@ -62,8 +62,8 @@ OpenAI, Mistral, a local vLLM/Ollama server, and set `LOOM_MODEL`.
 ### Keys
 
 `Tab` cycle panes · `y/n` apply/reject ghost edit · `a` always-allow ·
-`v` queue detail · `w` whisper composer · `Esc` pause/resume ·
-`Esc Esc` timeline scrubber (`↑/↓` walk checkpoints, `b` fork) ·
+`v` queue detail · `w` whisper composer · `p` pause/resume ·
+`Esc` close composer · `Esc Esc` timeline scrubber (`↑/↓` walk checkpoints, `b` fork) ·
 `d` change ledger (one diff view) · `u` undo last ledger entry ·
 `n` narration density (full/beats/silent) · `1/2/3` mode · `q` quit
 

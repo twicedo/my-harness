@@ -78,6 +78,7 @@ class LoomApp(App):
         Binding("a", "always_allow", "always allow"),
         Binding("v", "view_queue", "view"),
         Binding("escape", "interrupt", "interrupt"),
+        Binding("p", "pause", "pause"),
         Binding("w", "whisper", "whisper"),
         Binding("d", "ledger", "ledger"),
         Binding("u", "undo", "undo"),
@@ -194,10 +195,14 @@ class LoomApp(App):
             self.push_screen(ScrubberScreen(self.state), self._on_fork)
             return
         self._last_escape = now
+
+    def action_pause(self) -> None:
         if self._pause_gate.is_set():
             self._pause_gate.clear()
+            self.notify("paused — events are held; press p to resume", title="PAUSE", severity="warning", timeout=10)
         else:
             self._pause_gate.set()
+            self.notify("resumed", title="PAUSE", timeout=3)
         self._refresh_all()
 
     def _on_fork(self, checkpoint_id: str | None) -> None:

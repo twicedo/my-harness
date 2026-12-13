@@ -89,15 +89,23 @@ async def test_t3_opens_modal_and_blocks(tmp_path):
         assert not isinstance(app.screen, ApprovalModal)
 
 
-async def test_escape_pauses_and_resumes(tmp_path):
+async def test_p_pauses_and_resumes(tmp_path):
     session = write_session(tmp_path, GHOST_SESSION)
     app = LoomApp(FakeAgent(session, speed=1000))
     async with app.run_test() as pilot:
-        await pilot.press("escape")
+        await pilot.press("p")
         await pilot.pause()
         assert app.paused is True
         assert app.query_one("#status").last_render.count("paused") >= 1
-        await asyncio.sleep(0.6)
+        await pilot.press("p")
+        await pilot.pause()
+        assert app.paused is False
+
+
+async def test_escape_no_longer_pauses(tmp_path):
+    session = write_session(tmp_path, GHOST_SESSION)
+    app = LoomApp(FakeAgent(session, speed=1000))
+    async with app.run_test() as pilot:
         await pilot.press("escape")
         await pilot.pause()
         assert app.paused is False
