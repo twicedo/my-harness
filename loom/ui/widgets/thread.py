@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 from rich.markup import escape
-from textual.widgets import Static
 
 from ...state import AppState, ThreadEntry
 from ..theme import color
+from .safe import SafeStatic
 
 MAX_LINES = 200
 
@@ -26,7 +26,7 @@ OK_GLYPH = "✓"
 FAIL_GLYPH = "✗"
 
 
-class ThreadPane(Static, can_focus=True):
+class ThreadPane(SafeStatic, can_focus=True):
     BORDER_TITLE = "THREAD"
 
     def __init__(self, **kwargs) -> None:
@@ -38,7 +38,7 @@ class ThreadPane(Static, can_focus=True):
 
     def show(self, state: AppState) -> None:
         self.last_render = render_thread(state, density=self.density)
-        self.update(self.last_render)
+        self.safe_update(self.last_render)
         self.scroll_end(animate=False)
 
     def cycle_density(self) -> NarrationDensity:

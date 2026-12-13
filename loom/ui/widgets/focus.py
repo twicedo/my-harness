@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 from rich.markup import escape
-from textual.widgets import Static
 
 from ...state import AppState
+from .safe import SafeStatic
 
 
-class FocusPane(Static, can_focus=True):
+class FocusPane(SafeStatic, can_focus=True):
     BORDER_TITLE = "FOCUS"
 
     def on_mount(self) -> None:
@@ -16,7 +16,7 @@ class FocusPane(Static, can_focus=True):
 
     def show(self, state: AppState) -> None:
         self.last_render = render_focus(state)
-        self.update(self.last_render)
+        self.safe_update(self.last_render)
 
 
 def render_focus(state: AppState) -> str:

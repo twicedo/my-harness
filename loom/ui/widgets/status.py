@@ -7,10 +7,9 @@ here from wall-clock silence, never stored in state.
 
 from __future__ import annotations
 
-from textual.widgets import Static
-
 from ...state import AppState
 from ..theme import color
+from .safe import SafeStatic
 
 SPINNER_FRAMES = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 SILENCE_SPINNER_S = 0.3
@@ -26,7 +25,7 @@ SEG_STYLES = {
 }
 
 
-class StatusBar(Static):
+class StatusBar(SafeStatic):
     def __init__(self, **kwargs) -> None:
         super().__init__(**kwargs)
         self.frame = 0
@@ -45,7 +44,7 @@ class StatusBar(Static):
             finished=self.finished,
             paused=self.paused,
         )
-        self.update(self.last_render)
+        self.safe_update(self.last_render)
 
     def _silence_s(self) -> float | None:
         if self.last_event_wall is None:

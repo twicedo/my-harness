@@ -7,10 +7,10 @@ from typing import ClassVar
 from rich.markup import escape
 from textual.app import ComposeResult
 from textual.screen import ModalScreen
-from textual.widgets import Static
 
 from ...events import ApprovalRequestPayload
 from ..theme import color
+from .safe import SafeStatic
 
 
 class ApprovalModal(ModalScreen[str]):
@@ -36,8 +36,8 @@ class ApprovalModal(ModalScreen[str]):
         self.request = request
 
     def compose(self) -> ComposeResult:
-        with Static(id="modal-box"):
-            yield Static(render_modal(self.request), id="modal-text")
+        with SafeStatic(id="modal-box"):
+            yield SafeStatic(render_modal(self.request), id="modal-text")
 
     def action_allow(self) -> None:
         self.dismiss("allow")

@@ -3,15 +3,15 @@
 from __future__ import annotations
 
 from rich.markup import escape
-from textual.widgets import Static
 
 from ...state import AppState
 from ..theme import color
+from .safe import SafeStatic
 
 SPINNER_FRAMES = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 
 
-class LatticePane(Static, can_focus=True):
+class LatticePane(SafeStatic, can_focus=True):
     BORDER_TITLE = "LATTICE"
 
     def __init__(self, **kwargs) -> None:
@@ -23,7 +23,7 @@ class LatticePane(Static, can_focus=True):
 
     def show(self, state: AppState) -> None:
         self.last_render = render_lattice(state, self.frame)
-        self.update(self.last_render)
+        self.safe_update(self.last_render)
 
 
 def render_lattice(state: AppState, frame: int = 0) -> str:

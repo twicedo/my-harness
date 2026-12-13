@@ -3,15 +3,15 @@
 from __future__ import annotations
 
 from rich.markup import escape
-from textual.widgets import Static
 
 from ...state import AppState
 from ..theme import color
+from .safe import SafeStatic
 
 HINT = "y allow · n deny · a always-allow · v view"
 
 
-class QueuePane(Static, can_focus=True):
+class QueuePane(SafeStatic, can_focus=True):
     BORDER_TITLE = "QUEUE"
 
     def __init__(self, **kwargs) -> None:
@@ -23,7 +23,7 @@ class QueuePane(Static, can_focus=True):
 
     def show(self, state: AppState) -> None:
         self.last_render = render_queue(state, expanded=self.expanded)
-        self.update(self.last_render)
+        self.safe_update(self.last_render)
 
     def toggle_expanded(self) -> None:
         self.expanded = not self.expanded
