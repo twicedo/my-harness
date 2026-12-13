@@ -48,8 +48,10 @@ from ..tools import TOOL_SPECS, args_json, classify_tier, execute
 DEFAULT_BASE_URL = "https://integrate.api.nvidia.com/v1"
 DEFAULT_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
 CHAT_TIMEOUT_S = 120.0
-STREAM_READ_TIMEOUT_S = 300.0
-STREAM_BEAT_CHARS = 240
+STREAM_READ_TIMEOUT_S = 90.0
+STREAM_BEAT_CHARS = 120
+STREAM_FLUSH_S = 2.0
+STREAM_RETRIES = 3
 MAX_REASONING_CHARS = 1600
 MAX_OUTPUT_CHARS = 12000
 
@@ -165,52 +167,74 @@ class LLMDriver:
                 reasoning_buffer = ""
                 content = ""
                 raw_calls: list = []
-                try:
-                    async for kind_, item in self._stream_chat(client, messages):
-                        if kind_ == "reasoning":
-                            reasoning_buffer += item
-                            if len(reasoning_buffer) >= STREAM_BEAT_CHARS:
-                                yield self._event(
-                                    "beat",
-                                    BeatPayload(
-                                        seq=iteration,
-                                        kind="narration",
-                                        text=f"… {reasoning_buffer[:MAX_REASONING_CHARS]}",
-                                        tokens=est_tokens(reasoning_buffer),
-                                    ),
-                                )
-                                reasoning_buffer = ""
-                        elif kind_ == "delta":
-                            buffer += item
-                            if len(buffer) >= STREAM_BEAT_CHARS:
-                                yield self._event(
-                                    "beat",
-                                    BeatPayload(
-                                        seq=iteration,
-                                        kind="narration",
-                                        text=buffer[:MAX_OUTPUT_CHARS],
-                                        tokens=est_tokens(buffer),
-                                    ),
-                                )
-                                buffer = ""
-                        else:
-                            content, raw_calls = item
-                except _StreamUnsupported:
-                    content, raw_calls = await self._plain_chat(client, messages)
-                    buffer = content
-                except httpx.HTTPStatusError as e:
-                    yield self._api_error_beat(iteration, e)
-                    return
-                except httpx.RequestError as e:
-                    yield self._event(
-                        "beat",
-                        BeatPayload(
-                            seq=iteration,
-                            kind="note",
-                            text=f"network error talking to {self.base_url}: {e}",
-                        ),
-                    )
-                    return
+                last_flush = time.monotonic()
+                attempt = 0
+                while True:
+                    try:
+                        async for kind_, item in self._stream_chat(client, messages):
+                            now = time.monotonic()
+                            due = now - last_flush >= STREAM_FLUSH_S
+                            if kind_ == "reasoning":
+                                reasoning_buffer += item
+                                if len(reasoning_buffer) >= STREAM_BEAT_CHARS or (reasoning_buffer and due):
+                                    yield self._event(
+                                        "beat",
+                                        BeatPayload(
+                                            seq=iteration,
+                                            kind="narration",
+                                            text=f"… {reasoning_buffer[:MAX_REASONING_CHARS]}",
+                                            tokens=est_tokens(reasoning_buffer),
+                                        ),
+                                    )
+                                    reasoning_buffer = ""
+                                    last_flush = now
+                            elif kind_ == "delta":
+                                buffer += item
+                                if len(buffer) >= STREAM_BEAT_CHARS or (buffer and due):
+                                    yield self._event(
+                                        "beat",
+                                        BeatPayload(
+                                            seq=iteration,
+                                            kind="narration",
+                                            text=buffer[:MAX_OUTPUT_CHARS],
+                                            tokens=est_tokens(buffer),
+                                        ),
+                                    )
+                                    buffer = ""
+                                    last_flush = now
+                            else:
+                                content, raw_calls = item
+                        break
+                    except _StreamUnsupported:
+                        content, raw_calls = await self._plain_chat(client, messages)
+                        buffer = content
+                        break
+                    except httpx.HTTPStatusError as e:
+                        yield self._api_error_beat(iteration, e)
+                        return
+                    except httpx.RequestError as e:
+                        attempt += 1
+                        if attempt >= STREAM_RETRIES:
+                            yield self._event(
+                                "beat",
+                                BeatPayload(
+                                    seq=iteration,
+                                    kind="note",
+                                    text=f"network error talking to {self.base_url} after {attempt} attempts: {e}",
+                                ),
+                            )
+                            return
+                        yield self._event(
+                            "beat",
+                            BeatPayload(
+                                seq=iteration,
+                                kind="note",
+                                text=f"connection issue ({type(e).__name__}); retrying "
+                                f"{attempt + 1}/{STREAM_RETRIES}…",
+                            ),
+                        )
+                        await asyncio.sleep(min(2.0 * attempt, 5.0))
+                        last_flush = time.monotonic()
                 if reasoning_buffer.strip():
                     yield self._event(
                         "beat",
