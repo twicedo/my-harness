@@ -80,12 +80,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--check", action="store_true", help="one-shot API smoke test: key, endpoint, model, streaming"
     )
+    parser.add_argument("--web", action="store_true", help="serve the React web cockpit instead of the TUI")
+    parser.add_argument("--host", default="127.0.0.1", help="web cockpit bind host")
+    parser.add_argument("--port", type=int, default=8000, help="web cockpit port")
     args = parser.parse_args(argv)
 
     if args.list_models:
         return asyncio.run(list_models(args))
     if args.check:
         return asyncio.run(check_api(args))
+    if args.web:
+        return run_web(args)
 
     path = args.session if args.session else (DEMO_SESSION if args.demo else None)
 
@@ -188,6 +193,32 @@ def _env_or(name: str) -> str | None:
     import os
 
     return os.environ.get(name)
+
+
+def run_web(args) -> int:
+    import uvicorn
+
+    from .driver.fake import FakeAgent
+    from .driver.llm import LLMDriver
+    from .web import server
+
+    def factory(task: str, mode):
+        if args.driver == "llm":
+            return LLMDriver(
+                task,
+                model=args.model,
+                base_url=args.base_url,
+                api_key=args.api_key_env,
+                root=args.root,
+                budget=args.budget,
+                mode=mode,
+            )
+        return FakeAgent(args.session if args.session else DEMO_SESSION, speed=args.speed)
+
+    server.set_driver_factory(factory)
+    print(f"loom web cockpit → http://{args.host}:{args.port}")
+    uvicorn.run(server.app, host=args.host, port=args.port, log_level="warning")
+    return 0
 
 
 def run_llm_ui(args) -> int:

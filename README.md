@@ -1,16 +1,44 @@
 # my-harness / LOOM
 
-A terminal UI cockpit for AI coding agents — an instrument panel, not a chat log.
+A cockpit for AI coding agents — an instrument panel, not a chat log.
 Think "Claude Code, but the UI shows the work": the file being touched, the live
-plan, pending approvals, and a compressed beats transcript.
+plan, pending approvals, and a compressed beats transcript. Runs as a **web
+page (React)** or a terminal UI (Textual) over the same driver core.
+
+## Web cockpit (React)
+
+The browser renders the five zones; the Python process runs the driver and
+holds the API key. One WebSocket (`/ws`) streams the typed JSONL events; the
+client mirrors `loom/state.py` with a TS reducer and renders with React.
+
+```bash
+# one-time: build the frontend (output goes to loom/web/static)
+npm --prefix web install && npm --prefix web run build
+
+# run (driver: llm with your NVIDIA/OpenAI-compatible key, or the fake demo)
+uv run loom --web --driver llm --mode steer
+# → http://127.0.0.1:8000  (type the task in the header, press Start)
+
+# approvals: y / n / a keys or buttons; p pauses; 1/2/3 switches mode
+# whispers: the composer sends them; tier-3 tools open a blocking modal
+
+# frontend dev mode (hot reload, proxies /ws to :8000)
+uv run loom --web &            # backend
+npm --prefix web run dev       # → http://localhost:5173
+```
+
+Components: `web/src/components/` — `ThreadPane` (beats/tool stream),
+`LatticePane` (plan), `QueuePane` (approval rail), `FocusPane` (file + ghost
+edit), `StatusBar` (tokens/context gauge/mode), `ApprovalModal` (tier 3),
+`Composer` (whispers). `web/src/reducer.ts` replays the event stream.
 
 ## Architecture
 
 ```
             JSONL (typed events)          AppState
-LLMDriver ────────────────────────▶ reducer ────▶ Textual UI
-(or FakeAgent)                     (pure         (render only,
-  any OpenAI-compatible             function)     never thinks)
+LLMDriver ────────────────────────▶ reducer ────▶ Textual UI      Web UI (React)
+(or FakeAgent)                     (pure         (render only,    /ws → reducer.ts →
+  any OpenAI-compatible             function)     never thinks)    React components
   endpoint
 ```
 
