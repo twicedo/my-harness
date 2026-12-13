@@ -135,7 +135,8 @@ async def check_api(args) -> int:
                     async for line in resp.aiter_lines():
                         if line.startswith("data:") and "[DONE]" not in line:
                             try:
-                                delta = json.loads(line[5:]).get("choices", [{}])[0].get("delta", {})
+                                chunk = json.loads(line[5:])
+                                delta = (chunk.get("choices") or [{}])[0].get("delta") or {}
                                 text += delta.get("content") or ""
                             except json.JSONDecodeError:
                                 pass

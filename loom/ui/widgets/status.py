@@ -74,7 +74,7 @@ def render_status(
         parts.append(" ")
 
     if not finished and silence_s is not None and silence_s > SILENCE_ELAPSED_S:
-        parts.append(f"{silence_s:.0f}s")
+        parts.append(f"[{color('tool')}]think {silence_s:.0f}s[/{color('tool')}]")
     parts.append(f"[dim]{state.session_time:.0f}s[/dim]")
 
     spark = render_sparkline(state.token_history)

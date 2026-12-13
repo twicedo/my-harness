@@ -82,3 +82,35 @@ def collect(driver):
         return [event async for event in driver.events()]
 
     return _collect()
+
+
+def test_check_survives_empty_choices_chunk(capsys):
+    """NIM sends a final usage chunk with choices: [] — parsing must not crash."""
+    chunk = {"choices": [], "usage": {"prompt_tokens": 5, "completion_tokens": 1}}
+    delta = (chunk.get("choices") or [{}])[0].get("delta") or {}
+    assert delta == {}
+
+
+def test_driver_handles_empty_choices_chunk(tmp_path):
+    from loom.driver.llm import LLMDriver
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = (
+            'data: {"choices":[{"delta":{"content":"hi"}}]}\n\n'
+            'data: {"choices":[],"usage":{"prompt_tokens":9,"completion_tokens":1}}\n\n'
+            "data: [DONE]\n\n"
+        )
+        return httpx.Response(
+            200,
+            content=body.encode(),
+            headers={"content-type": "text/event-stream"},
+            request=request,
+        )
+
+    driver = LLMDriver("t", root=tmp_path, transport=httpx.MockTransport(handler), api_key="test-key")
+
+    async def collect() -> list:
+        return [event async for event in driver.events()]
+
+    events = asyncio_run(collect())
+    assert any(e.type == "beat" and "hi" in e.payload.text for e in events)

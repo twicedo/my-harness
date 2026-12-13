@@ -310,3 +310,35 @@ async def test_driver_announces_its_initial_mode(tmp_path):
         events = await collect(driver)
         assert events[0].type == "mode_change"
         assert events[0].payload.mode == mode
+
+
+def sse_reasoning_response(content=None, reasoning=None, request=None) -> httpx.Response:
+    lines: list = []
+    if reasoning:
+        for i in range(0, len(reasoning), 60):
+            lines.append({"choices": [{"delta": {"reasoning_content": reasoning[i : i + 60]}}]})
+    if content:
+        lines.append({"choices": [{"delta": {"content": content}}]})
+    lines.append({"choices": [{}]})
+    text = "".join(f"data: {json.dumps(l)}\n\n" for l in lines) + "data: [DONE]\n\n"
+    return httpx.Response(
+        200,
+        content=text.encode(),
+        headers={"content-type": "text/event-stream"},
+        request=request or httpx.Request("POST", "https://mock/v1/chat/completions"),
+    )
+
+
+async def test_reasoning_deltas_surface_as_beats(tmp_path):
+    def handler(request: httpx.Request) -> httpx.Response:
+        return sse_reasoning_response(
+            content="done",
+            reasoning="analyzing the task in depth. " * 30,
+            request=request,
+        )
+
+    driver = LLMDriver("think", root=tmp_path, transport=httpx.MockTransport(handler), api_key="test-key")
+    events = await collect(driver)
+    narration = [e for e in events if e.type == "beat" and e.payload.kind == "narration"]
+    assert narration, "reasoning must be visible, not silent"
+    assert any("analyzing" in b.payload.text for b in narration)

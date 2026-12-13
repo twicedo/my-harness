@@ -50,6 +50,7 @@ DEFAULT_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
 CHAT_TIMEOUT_S = 120.0
 STREAM_READ_TIMEOUT_S = 300.0
 STREAM_BEAT_CHARS = 240
+MAX_REASONING_CHARS = 1600
 MAX_OUTPUT_CHARS = 12000
 
 
@@ -161,11 +162,25 @@ class LLMDriver:
                     ),
                 )
                 buffer = ""
+                reasoning_buffer = ""
                 content = ""
                 raw_calls: list = []
                 try:
                     async for kind_, item in self._stream_chat(client, messages):
-                        if kind_ == "delta":
+                        if kind_ == "reasoning":
+                            reasoning_buffer += item
+                            if len(reasoning_buffer) >= STREAM_BEAT_CHARS:
+                                yield self._event(
+                                    "beat",
+                                    BeatPayload(
+                                        seq=iteration,
+                                        kind="narration",
+                                        text=f"… {reasoning_buffer[:MAX_REASONING_CHARS]}",
+                                        tokens=est_tokens(reasoning_buffer),
+                                    ),
+                                )
+                                reasoning_buffer = ""
+                        elif kind_ == "delta":
                             buffer += item
                             if len(buffer) >= STREAM_BEAT_CHARS:
                                 yield self._event(
@@ -196,6 +211,16 @@ class LLMDriver:
                         ),
                     )
                     return
+                if reasoning_buffer.strip():
+                    yield self._event(
+                        "beat",
+                        BeatPayload(
+                            seq=iteration,
+                            kind="narration",
+                            text=f"… {reasoning_buffer[:MAX_REASONING_CHARS]}",
+                            tokens=est_tokens(reasoning_buffer),
+                        ),
+                    )
                 if buffer.strip():
                     yield self._event(
                         "beat",
@@ -303,9 +328,10 @@ class LLMDriver:
             await client.aclose()
 
     async def _stream_chat(self, client: httpx.AsyncClient, messages: list):
-        """Yield ("delta", text) as tokens arrive, then ("end", (content, tool_calls))."""
+        """Yield ("delta"|"reasoning", text) as tokens arrive, then ("end", (content, tool_calls))."""
         body = {"model": self.model, "messages": messages, "tools": TOOL_SPECS, "stream": True}
         parts: list[str] = []
+        reasoning_chars = 0
         slots: dict[int, dict] = {}
         async with client.stream("POST", f"{self.base_url}/chat/completions", json=body) as resp:
             if resp.status_code >= 400:
@@ -326,6 +352,10 @@ class LLMDriver:
                     continue
                 choices = chunk.get("choices") or [{}]
                 delta = choices[0].get("delta") or {}
+                reasoning = delta.get("reasoning_content") or delta.get("reasoning")
+                if reasoning and reasoning_chars < MAX_REASONING_CHARS:
+                    reasoning_chars += len(reasoning)
+                    yield "reasoning", reasoning
                 if delta.get("content"):
                     parts.append(delta["content"])
                     yield "delta", delta["content"]
