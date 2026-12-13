@@ -7,6 +7,8 @@ Tier 3 = destructive (always a blocking modal).
 from __future__ import annotations
 
 import json
+import os
+import signal
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -253,3 +255,47 @@ def _resolve(root: Path, raw: str) -> Path:
 
 def args_json(args: dict) -> str:
     return json.dumps(args, separators=(",", ":"))
+
+
+def execute_bash_cancellable(
+    cmd: str, root: Path, timeout_s: int, registry: dict, call_id: str
+) -> Outcome:
+    """Run bash in its own process group and register it for cancellation."""
+    try:
+        proc = subprocess.Popen(
+            cmd,
+            shell=True,
+            cwd=root,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            start_new_session=True,
+        )
+    except (OSError, ValueError) as e:
+        return Outcome(ok=False, output=f"{type(e).__name__}: {e}", tier=2)
+    registry[call_id] = proc
+    try:
+        out, err = proc.communicate(timeout=timeout_s)
+        output = (out + err).strip()
+        if len(output) > READ_LIMIT:
+            output = output[:READ_LIMIT] + "\n…[truncated]"
+        return Outcome(
+            ok=proc.returncode == 0,
+            output=output or f"(exit {proc.returncode}, no output)",
+            tier=2,
+        )
+    except subprocess.TimeoutExpired:
+        kill_bash(proc)
+        return Outcome(ok=False, output="stopped: bash timeout", tier=2)
+    finally:
+        registry.pop(call_id, None)
+
+
+def kill_bash(proc: subprocess.Popen) -> None:
+    try:
+        os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+    except (ProcessLookupError, PermissionError, OSError):
+        try:
+            proc.kill()
+        except (ProcessLookupError, OSError):
+            pass

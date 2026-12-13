@@ -139,3 +139,25 @@ def test_cli_web_factory_is_awaitable(tmp_path):
     args = argparse.Namespace(driver="fake", session=None, speed=100000)
     driver = asyncio.run(make_web_factory(args)("t", "steer"))
     assert isinstance(driver, FakeAgent)
+
+
+def test_ws_cancel_relay():
+    class CancelScript(ScriptedDriver):
+        def __init__(self):
+            super().__init__("t", "watch")
+            self.cancelled: list[str] = []
+
+        async def cancel_tool(self, call_id: str) -> None:
+            self.cancelled.append(call_id)
+
+    driver = CancelScript()
+    server.set_driver_factory(_make_factory(driver))
+    try:
+        client = TestClient(server.app)
+        with client.websocket_connect("/ws") as ws:
+            ws.send_json({"type": "start", "task": "t", "mode": "watch"})
+            ws.receive_json()
+            ws.send_json({"type": "cancel", "call_id": "c000042"})
+    finally:
+        server.set_driver_factory(None)
+    assert driver.cancelled == ["c000042"]

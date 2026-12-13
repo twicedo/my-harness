@@ -43,7 +43,15 @@ from ..events import (
     WhisperEvent,
     WhisperPayload,
 )
-from ..tools import TOOL_SPECS, args_json, classify_tier, execute
+from ..tools import (
+    BASH_TIMEOUT_S,
+    TOOL_SPECS,
+    args_json,
+    classify_tier,
+    execute,
+    execute_bash_cancellable,
+    kill_bash,
+)
 
 DEFAULT_BASE_URL = "https://integrate.api.nvidia.com/v1"
 DEFAULT_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
@@ -120,6 +128,8 @@ class LLMDriver:
         self.mode: Mode = mode
         self._transport = transport
         self._approvals: dict[str, asyncio.Future] = {}
+        self._running: dict = {}
+        self._stopped: set[str] = set()
         self._whispers: list[str] = []
         self._always_allow: set[str] = set()
         self._counter = 0
@@ -294,7 +304,7 @@ class LLMDriver:
                             {"id": f"s{i + 1:02d}", "title": s["title"], "status": s["status"]}
                             for i, s in enumerate(args.get("steps", []))
                         ]))
-                        outcome, duration_ms = await asyncio.to_thread(timed_execute, name, args, self.root)
+                        outcome, duration_ms = await self._execute_tool(name, args, call_id)
                     else:
                         if tier >= 2 and not self._auto_allowed(name, tier):
                             proposal = None
@@ -318,9 +328,9 @@ class LLMDriver:
                                 denied = True
                                 outcome = None
                             else:
-                                outcome, duration_ms = await asyncio.to_thread(timed_execute, name, args, self.root)
+                                outcome, duration_ms = await self._execute_tool(name, args, call_id)
                         else:
-                            outcome, duration_ms = await asyncio.to_thread(timed_execute, name, args, self.root)
+                            outcome, duration_ms = await self._execute_tool(name, args, call_id)
                     if denied:
                         result_text = "denied by user; do not retry, adapt"
                         ok = False
@@ -473,6 +483,29 @@ class LLMDriver:
             )
         self._whispers.clear()
         return events
+
+    async def cancel_tool(self, call_id: str) -> None:
+        proc = self._running.get(call_id)
+        if proc is not None:
+            self._stopped.add(call_id)
+            kill_bash(proc)
+
+    async def _execute_tool(self, name: str, args: dict, call_id: str):
+        if name == "bash":
+            t0 = time.monotonic()
+            outcome = await asyncio.to_thread(
+                execute_bash_cancellable,
+                args.get("command", ""),
+                self.root,
+                BASH_TIMEOUT_S,
+                self._running,
+                call_id,
+            )
+            if call_id in self._stopped:
+                self._stopped.discard(call_id)
+                outcome = type(outcome)(ok=False, output="stopped by user", tier=outcome.tier)
+            return outcome, int((time.monotonic() - t0) * 1000)
+        return await asyncio.to_thread(timed_execute, name, args, self.root)
 
     async def submit_approval(self, request_id: str, action: str) -> None:
         fut = self._approvals.get(request_id)
