@@ -38,13 +38,10 @@ async def test_hostile_bracket_text_renders_without_markup_error(tmp_path):
         assert HOSTILE_TEXT[:20] in thread.last_render
         queue = app.query_one("#queue")
         assert "bash" in queue.last_render
-        from textual.widgets import Static
-
-        from loom.ui.widgets.modal import ApprovalModal
+        from loom.ui.widgets.modal import ApprovalModal, render_modal
 
         if isinstance(app.screen, ApprovalModal):
-            text_widget = app.screen.query_one("#modal-text", Static)
-            assert "Scaffold" in str(text_widget._content)
+            assert "Scaffold" in render_modal(app.state.pending_modal)
 
 
 def test_render_entries_pure_with_hostile_text():
