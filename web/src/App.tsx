@@ -25,9 +25,13 @@ export default function App() {
   const apply = useCallback((msg: ServerMessage) => {
     if (msg.type === "driver_done") {
       setRunning(false);
+      wsRef.current?.close();
+      wsRef.current = null;
     } else if (msg.type === "driver_error") {
       setError(msg.error);
       setRunning(false);
+      wsRef.current?.close();
+      wsRef.current = null;
     } else {
       if (pausedRef.current) {
         bufferRef.current.push(msg);
@@ -43,6 +47,7 @@ export default function App() {
     const ws = new WebSocket(`ws://${location.host}/ws`);
     wsRef.current = ws;
     setError(null);
+    setState(initialState());
     ws.onopen = () => {
       setConnected(true);
       ws.send(JSON.stringify({ type: "start", task: t, mode }));
@@ -52,6 +57,7 @@ export default function App() {
     ws.onclose = () => {
       setConnected(false);
       setRunning(false);
+      if (wsRef.current === ws) wsRef.current = null;
     };
     ws.onerror = () => setError("websocket error — is the loom server running?");
   }, [task, mode, apply]);
