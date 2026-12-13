@@ -44,7 +44,7 @@ from ..events import (
 from ..tools import TOOL_SPECS, args_json, classify_tier, execute
 
 DEFAULT_BASE_URL = "https://integrate.api.nvidia.com/v1"
-DEFAULT_MODEL = "nvidia/llama-3.3-nemotron-super-49b-v1"
+DEFAULT_MODEL = "nvidia/llama-3.3-nemotron-super-49b-v1.5"
 CHAT_TIMEOUT_S = 120.0
 MAX_OUTPUT_CHARS = 12000
 
@@ -150,8 +150,37 @@ class LLMDriver:
                     ),
                 )
                 body = {"model": self.model, "messages": messages, "tools": TOOL_SPECS}
-                resp = await client.post(f"{self.base_url}/chat/completions", json=body)
-                resp.raise_for_status()
+                try:
+                    resp = await client.post(f"{self.base_url}/chat/completions", json=body)
+                    resp.raise_for_status()
+                except httpx.HTTPStatusError as e:
+                    hint = ""
+                    if e.response.status_code in (404, 410):
+                        hint = (
+                            f" — model {self.model!r} is unknown or retired here."
+                            " List what your key can see: loom --driver llm --list-models"
+                            " (then pass --model <id>)"
+                        )
+                    yield self._event(
+                        "beat",
+                        BeatPayload(
+                            seq=iteration,
+                            kind="note",
+                            text=f"API error {e.response.status_code} from {self.base_url}{hint}"
+                            f" · {e.response.text[:300]}",
+                        ),
+                    )
+                    return
+                except httpx.RequestError as e:
+                    yield self._event(
+                        "beat",
+                        BeatPayload(
+                            seq=iteration,
+                            kind="note",
+                            text=f"network error talking to {self.base_url}: {e}",
+                        ),
+                    )
+                    return
                 data = resp.json()
                 choice = data["choices"][0]
                 message = choice["message"]

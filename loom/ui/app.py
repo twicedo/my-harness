@@ -112,6 +112,8 @@ class LoomApp(App):
                 self.state = replay([event], self.state)
                 self._last_event_wall = time.monotonic()
                 self._refresh_all()
+        except Exception as e:  # noqa: BLE001 — last-resort guard: a broken driver must not kill the TUI
+            self.notify(f"driver error: {e}", title="DRIVER", severity="error", timeout=15)
         finally:
             self.finished.set()
             self._refresh_all()

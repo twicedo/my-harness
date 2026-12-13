@@ -37,10 +37,16 @@ uv run pytest -q                  # full test suite
 export LOOM_API_KEY=nvapi-...                 # or NVIDIA_API_KEY
 # optional — these defaults target NVIDIA NIM:
 export LOOM_BASE_URL=https://integrate.api.nvidia.com/v1
-export LOOM_MODEL=nvidia/llama-3.3-nemotron-super-49b-v1
+export LOOM_MODEL=nvidia/llama-3.3-nemotron-super-49b-v1.5
+
+# see which model ids your key can actually use (providers retire models often):
+uv run loom --driver llm --list-models
 
 uv run loom --driver llm "fix the failing auth test in src/auth.ts"
 ```
+
+API errors (404/410 = unknown/retired model) are reported as a beat in the
+THREAD pane instead of crashing; run `--list-models` and pass `--model <id>`.
 
 Any OpenAI-compatible endpoint works the same way — point `LOOM_BASE_URL` at
 OpenAI, Mistral, a local vLLM/Ollama server, and set `LOOM_MODEL`.

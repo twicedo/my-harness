@@ -73,7 +73,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--root", default=".", help="project root the agent works in")
     parser.add_argument("--mode", choices=["watch", "steer", "pair"], default="steer")
     parser.add_argument("--budget", type=int, default=131072, help="context budget for the gauge")
+    parser.add_argument(
+        "--list-models", action="store_true", help="list model ids available to your key, then exit"
+    )
     args = parser.parse_args(argv)
+
+    if args.list_models:
+        return asyncio.run(list_models(args))
 
     path = args.session if args.session else (DEMO_SESSION if args.demo else None)
 
@@ -83,6 +89,39 @@ def main(argv: list[str] | None = None) -> int:
         print(summarize(run_headless(path)))
         return 0
     return asyncio.run(run_live(path, args.speed))
+
+
+async def list_models(args) -> int:
+    import httpx
+
+    from .driver.llm import _resolve_api_key
+
+    base_url = (args.base_url or _env_or("LOOM_BASE_URL") or "https://integrate.api.nvidia.com/v1").rstrip("/")
+    try:
+        key = _resolve_api_key(args.api_key_env)
+    except RuntimeError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    try:
+        resp = await httpx.AsyncClient(timeout=30).get(
+            f"{base_url}/models", headers={"Authorization": f"Bearer {key}"}
+        )
+        resp.raise_for_status()
+    except httpx.HTTPError as e:
+        print(f"error: cannot reach {base_url}: {e}", file=sys.stderr)
+        return 1
+    ids = sorted(m["id"] for m in resp.json().get("data", []))
+    print(f"models available at {base_url}:")
+    for i in ids:
+        print(f"  {i}")
+    print("\npick one: loom --driver llm --model <id> '<task>'")
+    return 0
+
+
+def _env_or(name: str) -> str | None:
+    import os
+
+    return os.environ.get(name)
 
 
 def run_llm_ui(args) -> int:
