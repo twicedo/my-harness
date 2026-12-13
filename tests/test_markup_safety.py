@@ -44,7 +44,7 @@ async def test_hostile_bracket_text_renders_without_markup_error(tmp_path):
 
         if isinstance(app.screen, ApprovalModal):
             text_widget = app.screen.query_one("#modal-text", Static)
-            assert "Scaffold" in str(text_widget.renderable)
+            assert "Scaffold" in str(text_widget._content)
 
 
 def test_render_entries_pure_with_hostile_text():
