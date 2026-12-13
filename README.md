@@ -37,7 +37,7 @@ uv run pytest -q                  # full test suite
 export LOOM_API_KEY=nvapi-...                 # or NVIDIA_API_KEY
 # optional — these defaults target NVIDIA NIM:
 export LOOM_BASE_URL=https://integrate.api.nvidia.com/v1
-export LOOM_MODEL=nvidia/llama-3.3-nemotron-super-49b-v1.5
+export LOOM_MODEL=nvidia/nemotron-3.5-super-vl-120b-a12b
 
 # see which model ids your key can actually use (providers retire models often):
 uv run loom --driver llm --list-models

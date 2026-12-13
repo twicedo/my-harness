@@ -5,7 +5,7 @@ shape. Provider is configured generically:
 
     LOOM_BASE_URL  (default https://integrate.api.nvidia.com/v1)
     LOOM_API_KEY   (falls back to NVIDIA_API_KEY, OPENAI_API_KEY)
-    LOOM_MODEL     (default nvidia/llama-3.3-nemotron-super-49b-v1)
+    LOOM_MODEL     (default nvidia/nemotron-3.5-super-vl-120b-a12b)
 
 The driver translates the loop into the 11 typed events; approvals block
 the *tool execution* (the adapter's job) while the UI stays non-blocking.
@@ -44,7 +44,7 @@ from ..events import (
 from ..tools import TOOL_SPECS, args_json, classify_tier, execute
 
 DEFAULT_BASE_URL = "https://integrate.api.nvidia.com/v1"
-DEFAULT_MODEL = "nvidia/llama-3.3-nemotron-super-49b-v1.5"
+DEFAULT_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
 CHAT_TIMEOUT_S = 120.0
 MAX_OUTPUT_CHARS = 12000
 
