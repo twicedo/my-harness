@@ -78,6 +78,16 @@ button.danger { color: var(--fail); }
   color: var(--fail);
 }
 
+#blocked {
+  background: #2a2410;
+  border: 1px solid var(--warn);
+  border-radius: 8px;
+  padding: 8px 12px;
+  color: var(--warn);
+  font-weight: 700;
+}
+.pulsing { animation: pulse 1.2s ease-in-out infinite; }
+
 #grid {
   flex: 1;
   display: grid;
