@@ -299,3 +299,14 @@ async def test_400_falls_back_to_non_streaming(tmp_path):
     beats = [e for e in events if e.type == "beat"]
     assert any("done without streaming" in b.payload.text for b in beats)
     assert calls["n"] == 2
+
+
+async def test_driver_announces_its_initial_mode(tmp_path):
+    def handler(request: httpx.Request) -> httpx.Response:
+        return chat_response(request, content="done")
+
+    for mode in ("watch", "steer", "pair"):
+        driver = LLMDriver("t", root=tmp_path, mode=mode, transport=httpx.MockTransport(handler), api_key="test-key")
+        events = await collect(driver)
+        assert events[0].type == "mode_change"
+        assert events[0].payload.mode == mode

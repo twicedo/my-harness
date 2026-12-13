@@ -32,6 +32,8 @@ from ..events import (
     EditProposalEvent,
     EditProposalPayload,
     Mode,
+    ModeChangeEvent,
+    ModeChangePayload,
     PlanUpdateEvent,
     PlanUpdatePayload,
     ToolCallEvent,
@@ -135,6 +137,7 @@ class LLMDriver:
         tools_tokens = est_tokens(json.dumps(TOOL_SPECS))
         files_tokens = 0
         try:
+            yield self._event("mode_change", ModeChangePayload(mode=self.mode))
             messages = [
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": self.task},
@@ -459,6 +462,7 @@ class LLMDriver:
             "context_usage": ContextUsageEvent,
             "checkpoint": CheckpointEvent,
             "whisper": WhisperEvent,
+            "mode_change": ModeChangeEvent,
         }[type_]
         return cls(id=event_id, session_time=self._session_time(), payload=payload)
 
