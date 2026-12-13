@@ -215,9 +215,11 @@ export function reduce(state: AppState, ev: Envelope): AppState {
       }
       break;
     }
-    case "mode_change":
-      s.mode = p as Mode;
+    case "mode_change": {
+      const mc = p as { mode: Mode };
+      s.mode = mc.mode;
       break;
+    }
   }
   return s;
 }
