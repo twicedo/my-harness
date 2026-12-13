@@ -127,3 +127,15 @@ def _make_factory(driver):
         return driver
 
     return factory
+
+
+def test_cli_web_factory_is_awaitable(tmp_path):
+    """Regression: run_web's factory must be async — the server awaits it."""
+    import argparse
+    import asyncio
+
+    from loom.cli import make_web_factory
+
+    args = argparse.Namespace(driver="fake", session=None, speed=100000)
+    driver = asyncio.run(make_web_factory(args)("t", "steer"))
+    assert isinstance(driver, FakeAgent)

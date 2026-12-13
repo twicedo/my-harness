@@ -195,14 +195,11 @@ def _env_or(name: str) -> str | None:
     return os.environ.get(name)
 
 
-def run_web(args) -> int:
-    import uvicorn
-
+def make_web_factory(args):
     from .driver.fake import FakeAgent
     from .driver.llm import LLMDriver
-    from .web import server
 
-    def factory(task: str, mode):
+    async def factory(task: str, mode):
         if args.driver == "llm":
             return LLMDriver(
                 task,
@@ -215,7 +212,15 @@ def run_web(args) -> int:
             )
         return FakeAgent(args.session if args.session else DEMO_SESSION, speed=args.speed)
 
-    server.set_driver_factory(factory)
+    return factory
+
+
+def run_web(args) -> int:
+    import uvicorn
+
+    from .web import server
+
+    server.set_driver_factory(make_web_factory(args))
     print(f"loom web cockpit → http://{args.host}:{args.port}")
     uvicorn.run(server.app, host=args.host, port=args.port, log_level="warning")
     return 0
