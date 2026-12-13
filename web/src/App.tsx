@@ -19,10 +19,12 @@ export default function App() {
   const [connected, setConnected] = useState(false);
   const [paused, setPaused] = useState(false);
   const [task, setTask] = useState("");
-  const [mode, setMode] = useState<Mode>("steer");
+  const [mode, setMode] = useState<Mode>("watch");
   const wsRef = useRef<WebSocket | null>(null);
   const bufferRef = useRef<Envelope[]>([]);
   const pausedRef = useRef(false);
+  const pendingRef = useRef<Envelope[]>([]);
+  const rafRef = useRef<number | null>(null);
 
   const apply = useCallback((msg: ServerMessage) => {
     if (msg.type === "driver_done") {
@@ -38,7 +40,15 @@ export default function App() {
       if (pausedRef.current) {
         bufferRef.current.push(msg);
       } else {
-        setState((s) => reduce(s, msg));
+        pendingRef.current.push(msg);
+        if (rafRef.current === null) {
+          rafRef.current = requestAnimationFrame(() => {
+            rafRef.current = null;
+            const batch = pendingRef.current;
+            pendingRef.current = [];
+            if (batch.length > 0) setState((s) => batch.reduce(reduce, s));
+          });
+        }
       }
     }
   }, []);
@@ -155,6 +165,11 @@ export default function App() {
       </header>
 
       {error && <div id="error">{error}</div>}
+      {running && !paused && state.queue.length > 0 && (
+        <div id="blocked" className="pulsing">
+          ⏸ the agent is waiting for you — allow or deny in QUEUE ({state.queue.length} pending)
+        </div>
+      )}
 
       <main id="grid">
         <FocusPane state={state} />

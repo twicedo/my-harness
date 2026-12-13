@@ -14,7 +14,7 @@ function glyphFor(kind: string, ok?: boolean): { glyph: string; cls: string } {
 export default function ThreadPane({ state }: { state: AppState }) {
   const endRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    endRef.current?.scrollIntoView({ block: "end" });
+    endRef.current?.scrollIntoView({ block: "end", behavior: "instant" as ScrollBehavior });
   }, [state.thread.length]);
 
   return (
