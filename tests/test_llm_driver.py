@@ -7,7 +7,10 @@ import pytest
 from loom.driver.llm import LLMDriver
 
 
-def chat_response(content=None, tool_calls=None, prompt_tokens=500, completion_tokens=10):
+def chat_response(request: httpx.Request, content=None, tool_calls=None) -> httpx.Response:
+    body = json.loads(request.content)
+    if body.get("stream"):
+        return sse_response(content=content, tool_calls=tool_calls, request=request)
     message: dict = {"role": "assistant", "content": content}
     if tool_calls:
         message["tool_calls"] = tool_calls
@@ -15,9 +18,57 @@ def chat_response(content=None, tool_calls=None, prompt_tokens=500, completion_t
         200,
         json={
             "choices": [{"message": message}],
-            "usage": {"prompt_tokens": prompt_tokens, "completion_tokens": completion_tokens},
+            "usage": {"prompt_tokens": 500, "completion_tokens": 10},
         },
-        request=httpx.Request("POST", "https://mock/v1/chat/completions"),
+        request=request,
+    )
+
+
+def sse_response(content=None, tool_calls=None, request=None) -> httpx.Response:
+    lines: list = []
+    if content:
+        for i in range(0, len(content), 40):
+            lines.append({"choices": [{"delta": {"content": content[i : i + 40]}}]})
+    if tool_calls:
+        for idx, tc in enumerate(tool_calls):
+            lines.append(
+                {
+                    "choices": [
+                        {
+                            "delta": {
+                                "tool_calls": [
+                                    {
+                                        "index": idx,
+                                        "id": tc["id"],
+                                        "type": "function",
+                                        "function": {"name": tc["function"]["name"], "arguments": ""},
+                                    }
+                                ]
+                            }
+                        }
+                    ]
+                }
+            )
+            lines.append(
+                {
+                    "choices": [
+                        {
+                            "delta": {
+                                "tool_calls": [
+                                    {"index": idx, "function": {"arguments": tc["function"]["arguments"]}}
+                                ]
+                            }
+                        }
+                    ]
+                }
+            )
+    lines.append({"choices": [{}]})
+    text = "".join(f"data: {json.dumps(l)}\n\n" for l in lines) + "data: [DONE]\n\n"
+    return httpx.Response(
+        200,
+        content=text.encode(),
+        headers={"content-type": "text/event-stream"},
+        request=request or httpx.Request("POST", "https://mock/v1/chat/completions"),
     )
 
 
@@ -29,10 +80,6 @@ def tool_call(name: str, args: dict, id="call_1"):
     }
 
 
-def monkeypatch_key(monkeypatch):
-    monkeypatch.setenv("LOOM_API_KEY", "test-key")
-
-
 async def collect(driver: LLMDriver, max_events: int = 500) -> list:
     events = []
     async for event in driver.events():
@@ -42,48 +89,45 @@ async def collect(driver: LLMDriver, max_events: int = 500) -> list:
     return events
 
 
-async def test_tool_loop_reads_file_and_finishes(tmp_path, monkeypatch):
-    monkeypatch_key(monkeypatch)
+async def test_tool_loop_reads_file_and_finishes(tmp_path):
     (tmp_path / "note.txt").write_text("hello world")
     calls = {"n": 0}
 
-    def handler(request):
+    def handler(request: httpx.Request) -> httpx.Response:
         calls["n"] += 1
         if calls["n"] == 1:
-            return chat_response(tool_calls=[tool_call("read_file", {"path": "note.txt"})])
+            return chat_response(request, tool_calls=[tool_call("read_file", {"path": "note.txt"})])
         body = json.loads(request.content)
         assert body["messages"][-1]["role"] == "tool"
         assert "hello world" in body["messages"][-1]["content"]
-        return chat_response(content="done: file read")
+        return chat_response(request, content="done: file read")
 
     driver = LLMDriver("read the note", root=tmp_path, transport=httpx.MockTransport(handler), api_key="test-key")
     events = await collect(driver)
 
     types = [e.type for e in events]
     assert "tool_call" in types and "tool_result" in types
-    assert "beat" in types and "checkpoint" in types and "context_usage" in types
+    assert "checkpoint" in types and "context_usage" in types
     result = next(e for e in events if e.type == "tool_result")
     assert result.payload.ok is True and "hello world" in result.payload.output_excerpt
     beat = next(e for e in reversed(events) if e.type == "beat")
     assert "done" in beat.payload.text
 
 
-async def test_steer_mode_blocks_write_until_approval(tmp_path, monkeypatch):
-    monkeypatch_key(monkeypatch)
+async def test_steer_mode_blocks_write_until_approval(tmp_path):
     calls = {"n": 0}
 
-    def handler(request):
+    def handler(request: httpx.Request) -> httpx.Response:
         calls["n"] += 1
         if calls["n"] == 1:
-            return chat_response(tool_calls=[tool_call("write_file", {"path": "new.txt", "content": "a\nb"})])
-        return chat_response(content="written")
+            return chat_response(request, tool_calls=[tool_call("write_file", {"path": "new.txt", "content": "a\nb"})])
+        return chat_response(request, content="written")
 
     driver = LLMDriver("write file", root=tmp_path, mode="steer", transport=httpx.MockTransport(handler), api_key="test-key")
 
     async def collect_with_approval() -> list:
         events = []
-        agen = driver.events()
-        async for event in agen:
+        async for event in driver.events():
             events.append(event)
             if event.type == "approval_request":
                 await driver.submit_approval(event.payload.request_id, "allow")
@@ -97,17 +141,16 @@ async def test_steer_mode_blocks_write_until_approval(tmp_path, monkeypatch):
     assert (tmp_path / "new.txt").read_text() == "a\nb"
 
 
-async def test_deny_blocks_execution(tmp_path, monkeypatch):
-    monkeypatch_key(monkeypatch)
+async def test_deny_blocks_execution(tmp_path):
     calls = {"n": 0}
 
-    def handler(request):
+    def handler(request: httpx.Request) -> httpx.Response:
         calls["n"] += 1
         if calls["n"] == 1:
-            return chat_response(tool_calls=[tool_call("bash", {"command": "echo should-not-run"})])
+            return chat_response(request, tool_calls=[tool_call("bash", {"command": "echo should-not-run"})])
         body = json.loads(request.content)
         assert "denied" in body["messages"][-1]["content"]
-        return chat_response(content="ok, adapting")
+        return chat_response(request, content="ok, adapting")
 
     driver = LLMDriver("run cmd", root=tmp_path, mode="steer", transport=httpx.MockTransport(handler), api_key="test-key")
 
@@ -125,26 +168,23 @@ async def test_deny_blocks_execution(tmp_path, monkeypatch):
     assert "denied by user" in result.payload.output_excerpt
 
 
-async def test_watch_mode_auto_allows(tmp_path, monkeypatch):
-    monkeypatch_key(monkeypatch)
-
-    def handler(request):
-        return chat_response(tool_calls=[tool_call("bash", {"command": "echo hi"})])
+async def test_watch_mode_auto_allows(tmp_path):
+    def handler(request: httpx.Request) -> httpx.Response:
+        return chat_response(request, tool_calls=[tool_call("bash", {"command": "echo hi"})])
 
     driver = LLMDriver("run", root=tmp_path, mode="watch", transport=httpx.MockTransport(handler), api_key="test-key")
     events = await collect(driver, max_events=3)
     assert not any(e.type == "approval_request" for e in events)
 
 
-async def test_always_allow_records_and_skips_next(tmp_path, monkeypatch):
-    monkeypatch_key(monkeypatch)
+async def test_always_allow_records_and_skips_next(tmp_path):
     calls = {"n": 0}
 
-    def handler(request):
+    def handler(request: httpx.Request) -> httpx.Response:
         calls["n"] += 1
         if calls["n"] <= 2:
-            return chat_response(tool_calls=[tool_call("bash", {"command": f"echo t{calls['n']}"})])
-        return chat_response(content="done")
+            return chat_response(request, tool_calls=[tool_call("bash", {"command": f"echo t{calls['n']}"})])
+        return chat_response(request, content="done")
 
     driver = LLMDriver("run twice", root=tmp_path, mode="steer", transport=httpx.MockTransport(handler), api_key="test-key")
 
@@ -156,11 +196,9 @@ async def test_always_allow_records_and_skips_next(tmp_path, monkeypatch):
     assert approvals == 1
 
 
-async def test_t3_always_blocks_even_in_watch(tmp_path, monkeypatch):
-    monkeypatch_key(monkeypatch)
-
-    def handler(request):
-        return chat_response(tool_calls=[tool_call("bash", {"command": "rm -rf /tmp/x"})])
+async def test_t3_always_blocks_even_in_watch(tmp_path):
+    def handler(request: httpx.Request) -> httpx.Response:
+        return chat_response(request, tool_calls=[tool_call("bash", {"command": "rm -rf /tmp/x"})])
 
     driver = LLMDriver("clean", root=tmp_path, mode="watch", transport=httpx.MockTransport(handler), api_key="test-key")
     got_request = asyncio.Event()
@@ -181,16 +219,15 @@ async def test_t3_always_blocks_even_in_watch(tmp_path, monkeypatch):
     assert request.payload.tier == 3
 
 
-async def test_whisper_delivered_at_boundary(tmp_path, monkeypatch):
-    monkeypatch_key(monkeypatch)
+async def test_whisper_delivered_at_boundary(tmp_path):
     seen_messages = []
 
-    def handler(request):
+    def handler(request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content)
         seen_messages.append([m.get("content", "") for m in body["messages"]])
         if len(seen_messages) == 1:
-            return chat_response(tool_calls=[tool_call("read_file", {"path": "a.txt"})])
-        return chat_response(content="done")
+            return chat_response(request, tool_calls=[tool_call("read_file", {"path": "a.txt"})])
+        return chat_response(request, content="done")
 
     (tmp_path / "a.txt").write_text("x")
     driver = LLMDriver("task", root=tmp_path, mode="watch", transport=httpx.MockTransport(handler), api_key="test-key")
@@ -202,17 +239,17 @@ async def test_whisper_delivered_at_boundary(tmp_path, monkeypatch):
     assert any("check the other file" in m for msgs in seen_messages[1:] for m in msgs)
 
 
-async def test_plan_tool_updates_lattice(tmp_path, monkeypatch):
-    monkeypatch_key(monkeypatch)
+async def test_plan_tool_updates_lattice(tmp_path):
     calls = {"n": 0}
 
-    def handler(request):
+    def handler(request: httpx.Request) -> httpx.Response:
         calls["n"] += 1
         if calls["n"] == 1:
             return chat_response(
-                tool_calls=[tool_call("plan", {"steps": [{"title": "a", "status": "active"}, {"title": "b", "status": "pending"}]})]
+                request,
+                tool_calls=[tool_call("plan", {"steps": [{"title": "a", "status": "active"}, {"title": "b", "status": "pending"}]})],
             )
-        return chat_response(content="done")
+        return chat_response(request, content="done")
 
     driver = LLMDriver("plan it", root=tmp_path, mode="watch", transport=httpx.MockTransport(handler), api_key="test-key")
     events = await collect(driver)
@@ -227,3 +264,38 @@ def test_missing_api_key_raises(monkeypatch):
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     with pytest.raises(RuntimeError, match="API key"):
         LLMDriver("task", root=".", api_key=None)
+
+
+async def test_streaming_emits_progressive_beats(tmp_path):
+    long_text = "working on it. " * 80
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert json.loads(request.content)["stream"] is True
+        return chat_response(request, content=long_text)
+
+    driver = LLMDriver("do it", root=tmp_path, transport=httpx.MockTransport(handler), api_key="test-key")
+    events = await collect(driver)
+    narration = [e for e in events if e.type == "beat" and e.payload.kind == "narration"]
+    assert len(narration) >= 2
+
+
+async def test_400_falls_back_to_non_streaming(tmp_path):
+    calls = {"n": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        calls["n"] += 1
+        if body.get("stream"):
+            return httpx.Response(400, text="stream is not supported here", request=request)
+        assert calls["n"] == 2
+        return httpx.Response(
+            200,
+            json={"choices": [{"message": {"role": "assistant", "content": "done without streaming"}}]},
+            request=request,
+        )
+
+    driver = LLMDriver("task", root=tmp_path, transport=httpx.MockTransport(handler), api_key="test-key")
+    events = await collect(driver)
+    beats = [e for e in events if e.type == "beat"]
+    assert any("done without streaming" in b.payload.text for b in beats)
+    assert calls["n"] == 2

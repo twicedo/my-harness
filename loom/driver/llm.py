@@ -46,7 +46,13 @@ from ..tools import TOOL_SPECS, args_json, classify_tier, execute
 DEFAULT_BASE_URL = "https://integrate.api.nvidia.com/v1"
 DEFAULT_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
 CHAT_TIMEOUT_S = 120.0
+STREAM_READ_TIMEOUT_S = 300.0
+STREAM_BEAT_CHARS = 240
 MAX_OUTPUT_CHARS = 12000
+
+
+class _StreamUnsupported(Exception):
+    pass
 
 SYSTEM_PROMPT = """You are the agent inside LOOM, a terminal cockpit for coding work.
 Work like a senior engineer on the user's repository: small steps, verify with
@@ -121,7 +127,9 @@ class LLMDriver:
         self._start = time.monotonic()
         headers = {"Authorization": f"Bearer {self.api_key}"}
         client = httpx.AsyncClient(
-            transport=self._transport, timeout=CHAT_TIMEOUT_S, headers=headers
+            transport=self._transport,
+            timeout=httpx.Timeout(CHAT_TIMEOUT_S, read=STREAM_READ_TIMEOUT_S),
+            headers=headers,
         )
         sys_tokens = est_tokens(SYSTEM_PROMPT)
         tools_tokens = est_tokens(json.dumps(TOOL_SPECS))
@@ -149,34 +157,31 @@ class LLMDriver:
                         },
                     ),
                 )
-                body = {"model": self.model, "messages": messages, "tools": TOOL_SPECS}
+                buffer = ""
+                content = ""
+                raw_calls: list = []
                 try:
-                    resp = await client.post(f"{self.base_url}/chat/completions", json=body)
-                    resp.raise_for_status()
+                    async for kind_, item in self._stream_chat(client, messages):
+                        if kind_ == "delta":
+                            buffer += item
+                            if len(buffer) >= STREAM_BEAT_CHARS:
+                                yield self._event(
+                                    "beat",
+                                    BeatPayload(
+                                        seq=iteration,
+                                        kind="narration",
+                                        text=buffer[:MAX_OUTPUT_CHARS],
+                                        tokens=est_tokens(buffer),
+                                    ),
+                                )
+                                buffer = ""
+                        else:
+                            content, raw_calls = item
+                except _StreamUnsupported:
+                    content, raw_calls = await self._plain_chat(client, messages)
+                    buffer = content
                 except httpx.HTTPStatusError as e:
-                    hint = ""
-                    if e.response.status_code in (404, 410):
-                        hint = (
-                            f" — model {self.model!r} is unknown or retired here."
-                            " List what your key can see: loom --driver llm --list-models"
-                            " (then pass --model <id>)"
-                        )
-                    elif e.response.status_code in (401, 403):
-                        hint = (
-                            " — the key LOOM sent was rejected. Check that LOOM_API_KEY"
-                            " (or --api-key-env NAME) holds THIS provider's key in THIS shell:"
-                            " `echo ${LOOM_API_KEY:+set}`; other shells/vars (OPENAI_API_KEY)"
-                            " may hold a different key."
-                        )
-                    yield self._event(
-                        "beat",
-                        BeatPayload(
-                            seq=iteration,
-                            kind="note",
-                            text=f"API error {e.response.status_code} from {self.base_url}{hint}"
-                            f" · {e.response.text[:300]}",
-                        ),
-                    )
+                    yield self._api_error_beat(iteration, e)
                     return
                 except httpx.RequestError as e:
                     yield self._event(
@@ -188,21 +193,17 @@ class LLMDriver:
                         ),
                     )
                     return
-                data = resp.json()
-                choice = data["choices"][0]
-                message = choice["message"]
-                real_usage = data.get("usage") or {}
-                content = (message.get("content") or "").strip()
-                if content:
+                if buffer.strip():
                     yield self._event(
                         "beat",
                         BeatPayload(
                             seq=iteration,
-                            kind="narration" if message.get("tool_calls") else "note",
-                            text=content[:MAX_OUTPUT_CHARS],
-                            tokens=real_usage.get("completion_tokens", est_tokens(content)),
+                            kind="narration" if raw_calls else "note",
+                            text=buffer[:MAX_OUTPUT_CHARS],
+                            tokens=est_tokens(buffer),
                         ),
                     )
+                if content.strip():
                     yield self._event(
                         "checkpoint",
                         CheckpointPayload(
@@ -211,11 +212,12 @@ class LLMDriver:
                             label=f"after assistant turn {iteration + 1}",
                         ),
                     )
-                tool_calls = message.get("tool_calls") or []
-                if not tool_calls:
+                if not raw_calls:
                     break
-                messages.append(message)
-                for tc in tool_calls:
+                assistant: dict = {"role": "assistant", "content": content or None}
+                assistant["tool_calls"] = raw_calls
+                messages.append(assistant)
+                for tc in raw_calls:
                     name = tc["function"]["name"]
                     try:
                         args = json.loads(tc["function"].get("arguments") or "{}")
@@ -296,6 +298,86 @@ class LLMDriver:
                     )
         finally:
             await client.aclose()
+
+    async def _stream_chat(self, client: httpx.AsyncClient, messages: list):
+        """Yield ("delta", text) as tokens arrive, then ("end", (content, tool_calls))."""
+        body = {"model": self.model, "messages": messages, "tools": TOOL_SPECS, "stream": True}
+        parts: list[str] = []
+        slots: dict[int, dict] = {}
+        async with client.stream("POST", f"{self.base_url}/chat/completions", json=body) as resp:
+            if resp.status_code >= 400:
+                raw = (await resp.aread()).decode(errors="replace")
+                if resp.status_code == 400:
+                    raise _StreamUnsupported(raw[:300])
+                resp.raise_for_status()
+            async for line in resp.aiter_lines():
+                line = line.strip()
+                if not line.startswith("data:"):
+                    continue
+                payload = line[5:].strip()
+                if payload == "[DONE]":
+                    break
+                try:
+                    chunk = json.loads(payload)
+                except json.JSONDecodeError:
+                    continue
+                choices = chunk.get("choices") or [{}]
+                delta = choices[0].get("delta") or {}
+                if delta.get("content"):
+                    parts.append(delta["content"])
+                    yield "delta", delta["content"]
+                for tc in delta.get("tool_calls") or []:
+                    idx = tc.get("index", 0)
+                    slot = slots.setdefault(idx, {"id": None, "name": "", "args": ""})
+                    if tc.get("id"):
+                        slot["id"] = tc["id"]
+                    fn = tc.get("function") or {}
+                    if fn.get("name"):
+                        slot["name"] = fn["name"]
+                    if fn.get("arguments"):
+                        slot["args"] += fn["arguments"]
+        content = "".join(parts)
+        calls = [
+            {
+                "id": slot["id"] or f"call_{i}",
+                "type": "function",
+                "function": {"name": slot["name"], "arguments": slot["args"] or "{}"},
+            }
+            for i, slot in sorted(slots.items())
+        ]
+        yield "end", (content, calls)
+
+    async def _plain_chat(self, client: httpx.AsyncClient, messages: list) -> tuple[str, list]:
+        body = {"model": self.model, "messages": messages, "tools": TOOL_SPECS}
+        resp = await client.post(f"{self.base_url}/chat/completions", json=body)
+        resp.raise_for_status()
+        message = resp.json()["choices"][0]["message"]
+        return message.get("content") or "", message.get("tool_calls") or []
+
+    def _api_error_beat(self, iteration: int, e: httpx.HTTPStatusError):
+        hint = ""
+        if e.response.status_code in (404, 410):
+            hint = (
+                f" — model {self.model!r} is unknown or retired here."
+                " List what your key can see: loom --driver llm --list-models"
+                " (then pass --model <id>)"
+            )
+        elif e.response.status_code in (401, 403):
+            hint = (
+                " — the key LOOM sent was rejected. Check that LOOM_API_KEY"
+                " (or --api-key-env NAME) holds THIS provider's key in THIS shell:"
+                " `echo ${LOOM_API_KEY:+set}`; other shells/vars (OPENAI_API_KEY)"
+                " may hold a different key."
+            )
+        return self._event(
+            "beat",
+            BeatPayload(
+                seq=iteration,
+                kind="note",
+                text=f"API error {e.response.status_code} from {self.base_url}{hint}"
+                f" · {e.response.text[:300]}",
+            ),
+        )
 
     def _auto_allowed(self, name: str, tier: int) -> bool:
         if tier >= 3:
