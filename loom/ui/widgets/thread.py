@@ -9,6 +9,12 @@ from ..theme import color
 
 MAX_LINES = 200
 
+NarrationDensity = str  # "silent" | "beats" | "full"
+DENSITY_ORDER = ("full", "beats", "silent")
+DENSITY_LABEL = {"full": "≡ full", "beats": "≡ beats", "silent": "≡ silent"}
+HIDDEN_IN_BEATS = {"narration"}
+HIDDEN_IN_SILENT = {"narration", "note", "decision"}
+
 TOOL_GLYPH = "●"
 DECISION_GLYPH = "◆"
 NOTE_GLYPH = "·"
@@ -22,22 +28,40 @@ FAIL_GLYPH = "✗"
 class ThreadPane(Static, can_focus=True):
     BORDER_TITLE = "THREAD"
 
+    def __init__(self, **kwargs) -> None:
+        super().__init__(**kwargs)
+        self.density: NarrationDensity = "full"
+
     def on_mount(self) -> None:
         self.show(AppState())
 
     def show(self, state: AppState) -> None:
-        self.last_render = render_thread(state)
+        self.last_render = render_thread(state, density=self.density)
         self.update(self.last_render)
         self.scroll_end(animate=False)
 
-    def action_toggle_collapse(self) -> None:
-        return None
+    def cycle_density(self) -> NarrationDensity:
+        idx = DENSITY_ORDER.index(self.density)
+        self.density = DENSITY_ORDER[(idx + 1) % len(DENSITY_ORDER)]
+        self.border_title = f"THREAD · {DENSITY_LABEL[self.density]}"
+        return self.density
 
 
-def render_thread(state: AppState, max_lines: int = MAX_LINES) -> str:
+def _visible(entry: ThreadEntry, density: NarrationDensity) -> bool:
+    if density == "full":
+        return True
+    if density == "beats":
+        return entry.kind not in HIDDEN_IN_BEATS
+    return entry.kind not in HIDDEN_IN_SILENT
+
+
+def render_thread(state: AppState, max_lines: int = MAX_LINES, density: NarrationDensity = "full") -> str:
     if not state.thread:
         return "[dim]session not started[/dim]"
-    lines = [render_entry(e) for e in state.thread[-max_lines:]]
+    visible = [e for e in state.thread if _visible(e, density)][-max_lines:]
+    if not visible:
+        return "[dim](narration suppressed)[/dim]"
+    lines = [render_entry(e) for e in visible]
     return "\n".join(lines)
 
 

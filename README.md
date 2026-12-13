@@ -1,9 +1,71 @@
-# LOOM
+# my-harness / LOOM
 
 A terminal UI cockpit for AI coding agents — an instrument panel, not a chat log.
+Think "Claude Code, but the UI shows the work": the file being touched, the live
+plan, pending approvals, and a compressed beats transcript.
 
-The UI renders a typed JSONL event stream; it never talks to a model directly.
-A pure reducer turns events into `AppState`; rendering is strictly separate.
+## Architecture
 
-Work in progress — milestones M0 (schema, reducer, FakeAgent driver, demo session)
-through M5 (polish) are being built on `vibe/` branches.
+```
+            JSONL (typed events)          AppState
+LLMDriver ────────────────────────▶ reducer ────▶ Textual UI
+(or FakeAgent)                     (pure         (render only,
+  any OpenAI-compatible             function)     never thinks)
+  endpoint
+```
+
+- `loom/events.py` — 11 typed events (pydantic), JSONL in/out
+- `loom/state.py` — pure reducer: events → AppState (no IO, no rendering)
+- `loom/driver/` — `AgentDriver` protocol; `FakeAgent` (scripted demo) and
+  `LLMDriver` (real agent loop over any OpenAI-compatible chat endpoint)
+- `loom/tools.py` — generic toolbelt: read_file, list_dir, write_file,
+  edit_file, bash, plan — with tiered risk (0 read · 2 write/exec · 3 destructive)
+- `loom/ui/` — one-screen cockpit: FOCUS · LATTICE/QUEUE · THREAD · STATUS
+
+## Run the demo (no API key, no LLM)
+
+```bash
+uv sync                # or: pip install -e .
+uv run loom --demo --speed 8      # 5-min scripted session at 8× speed
+uv run loom --headless            # replay + state summary, no TUI
+uv run pytest -q                  # full test suite
+```
+
+## Run against a real model (NVIDIA Nemotron or any OpenAI-compatible API)
+
+```bash
+export LOOM_API_KEY=nvapi-...                 # or NVIDIA_API_KEY
+# optional — these defaults target NVIDIA NIM:
+export LOOM_BASE_URL=https://integrate.api.nvidia.com/v1
+export LOOM_MODEL=nvidia/llama-3.3-nemotron-super-49b-v1
+
+uv run loom --driver llm "fix the failing auth test in src/auth.ts"
+```
+
+Any OpenAI-compatible endpoint works the same way — point `LOOM_BASE_URL` at
+OpenAI, Mistral, a local vLLM/Ollama server, and set `LOOM_MODEL`.
+
+### Autonomy dial (also keys `1`/`2`/`3` at runtime)
+
+- `--mode watch` — agent auto-approves reads/writes/commands; destructive (T3)
+  still requires you (full-screen modal)
+- `--mode steer` (default) — writes and commands queue in the rail; you batch
+  them with `y`/`n`/`a` while the UI keeps rendering
+- `--mode pair` — same, plus tighter interaction; use whispers to redirect
+
+### Keys
+
+`Tab` cycle panes · `y/n` apply/reject ghost edit · `a` always-allow ·
+`v` queue detail · `w` whisper composer · `Esc` pause/resume ·
+`n` narration density (full/beats/silent) · `d` ledger · `u` undo ·
+`1/2/3` mode · `q` quit
+
+Approvals block the *tool execution* in the driver, never the UI: tiers 1–2
+sit in the rail, tier 3 opens a modal. Denied actions are reported back to the
+model as failed tool results.
+
+## Safety notes
+
+`bash` runs in your project root with your user's permissions. Destructive
+patterns (rm -rf, git push --force, …) are classified tier 3 and always
+require the modal — but review commands yourself; the classifier is a heuristic.

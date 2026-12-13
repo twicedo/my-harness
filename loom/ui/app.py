@@ -12,9 +12,19 @@ from textual.binding import Binding
 from textual.containers import Grid
 
 from ..driver.base import AgentDriver
-from ..events import ApprovalAction, ApprovalResponseEvent, ApprovalResponsePayload, next_event_id
+from ..events import (
+    ApprovalAction,
+    ApprovalResponseEvent,
+    ApprovalResponsePayload,
+    ModeChangeEvent,
+    ModeChangePayload,
+    WhisperEvent,
+    WhisperPayload,
+    next_event_id,
+)
 from ..state import AppState, replay
 from .theme import MIN_CHAT_ONLY, MIN_SINGLE_COLUMN
+from .widgets.composer import Composer
 from .widgets.focus import FocusPane
 from .widgets.lattice import LatticePane
 from .widgets.modal import ApprovalModal
@@ -37,6 +47,8 @@ class LoomApp(App):
     #focus { row-span: 2; }
     #thread { column-span: 2; }
     #status { height: 1; }
+    #composer { height: 1; display: none; }
+    #composer.glyph { width: 2; }
     FocusPane, LatticePane, QueuePane, ThreadPane {
         border: round $panel;
         border-title-align: left;
@@ -55,6 +67,12 @@ class LoomApp(App):
         Binding("a", "always_allow", "always allow"),
         Binding("v", "view_queue", "view"),
         Binding("escape", "interrupt", "interrupt"),
+        Binding("w", "whisper", "whisper"),
+        Binding("d", "ledger", "ledger"),
+        Binding("u", "undo", "undo"),
+        Binding("1", "mode('watch')", "watch"),
+        Binding("2", "mode('steer')", "steer"),
+        Binding("3", "mode('pair')", "pair"),
         Binding("q", "quit", "quit"),
         Binding("ctrl+c", "quit", show=False),
     ]
@@ -76,6 +94,7 @@ class LoomApp(App):
             yield LatticePane(id="lattice")
             yield QueuePane(id="queue")
             yield ThreadPane(id="thread")
+        yield Composer(id="composer")
         yield StatusBar(id="status")
 
     def on_mount(self) -> None:
@@ -141,11 +160,22 @@ class LoomApp(App):
         return not self._pause_gate.is_set()
 
     def action_interrupt(self) -> None:
+        composer = self.query_one(Composer)
+        if composer.display:
+            composer.close()
+            self.set_focus(None)
+            return
         if self._pause_gate.is_set():
             self._pause_gate.clear()
         else:
             self._pause_gate.set()
         self._refresh_all()
+
+    def on_input_submitted(self, event) -> None:
+        from textual.widgets import Input
+
+        if isinstance(event, Input.Submitted):
+            self.run_worker(self._submit_composer(), exclusive=False)
 
     async def respond(self, request_id: str, action: ApprovalAction) -> None:
         await self.driver.submit_approval(request_id, action)
@@ -164,12 +194,20 @@ class LoomApp(App):
             return self.state.queue[0].request_id
         return None
 
+    def _approval_pending(self) -> bool:
+        return self.state.ghost is not None or bool(self.state.queue) or self.state.pending_modal is not None
+
     def action_approve(self) -> None:
         rid = self._pending_request_id()
         if rid is not None:
             self.run_worker(self.respond(rid, "allow"), exclusive=False)
 
     def action_deny(self) -> None:
+        if not self._approval_pending():
+            density = self.query_one(ThreadPane).cycle_density()
+            self.query_one(ThreadPane).show(self.state)
+            self.notify(f"narration: {density}", title="DENSITY")
+            return
         rid = self._pending_request_id()
         if rid is not None:
             self.run_worker(self.respond(rid, "deny"), exclusive=False)
@@ -182,6 +220,53 @@ class LoomApp(App):
     def action_view_queue(self) -> None:
         self.query_one(QueuePane).toggle_expanded()
         self.query_one(QueuePane).show(self.state)
+
+    def action_whisper(self) -> None:
+        composer = self.query_one(Composer)
+        composer.open(running=not self.finished.is_set())
+
+    async def _submit_composer(self) -> None:
+        composer = self.query_one(Composer)
+        text = composer.text
+        composer.close()
+        if not text:
+            return
+        await self.driver.whisper(text)
+        event_id = next_event_id(self.state.last_event_id)
+        event = WhisperEvent(
+            id=event_id,
+            session_time=self.state.session_time,
+            payload=WhisperPayload(whisper_id=f"w{int(event_id[1:]):06d}", text=text),
+        )
+        self.state = replay([event], self.state)
+        self._refresh_all()
+
+    def action_ledger(self) -> None:
+        self.notify(
+            "\n".join(
+                f"+{e['added']} −{e['removed']}  {e['path']}  @{e['at']:.0f}s"
+                for e in self.state.ledger
+            )
+            or "ledger empty",
+            title="LEDGER",
+        )
+
+    def action_undo(self) -> None:
+        from ..state import undo_last
+
+        if self.state.ledger:
+            self.state = undo_last(self.state)
+            self._refresh_all()
+
+    def action_mode(self, mode: str) -> None:
+        event = ModeChangeEvent(
+            id=next_event_id(self.state.last_event_id),
+            session_time=self.state.session_time,
+            payload=ModeChangePayload(mode=mode),
+        )
+        self.state = replay([event], self.state)
+        self.run_worker(self.driver.set_mode(mode), exclusive=False)
+        self._refresh_all()
 
     def layout_mode(self, width: int) -> str:
         if width < MIN_CHAT_ONLY:

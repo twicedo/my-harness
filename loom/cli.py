@@ -1,4 +1,4 @@
-"""Entry point: loom --demo | --session <file.jsonl>"""
+"""Entry point: loom --demo | --session <file.jsonl> | --driver llm --task ..."""
 
 from __future__ import annotations
 
@@ -59,17 +59,51 @@ def summarize(state: AppState) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="loom", description="LOOM agent cockpit")
-    parser.add_argument("--demo", action="store_true", help="play the bundled demo session")
-    parser.add_argument("--session", metavar="FILE", help="play a scripted JSONL session")
-    parser.add_argument("--speed", type=float, default=1.0, help="time compression factor")
+    parser.add_argument("--demo", action="store_true", help="play the bundled demo session (FakeAgent)")
+    parser.add_argument("--session", metavar="FILE", help="play a scripted JSONL session (FakeAgent)")
+    parser.add_argument("--speed", type=float, default=1.0, help="FakeAgent time compression factor")
     parser.add_argument("--headless", action="store_true", help="replay instantly, no timing")
+    parser.add_argument(
+        "--driver", choices=["fake", "llm"], default="fake", help="agent driver (default fake)"
+    )
+    parser.add_argument("task", nargs="?", help="task for the llm driver")
+    parser.add_argument("--model", default=None, help="model name (default $LOOM_MODEL)")
+    parser.add_argument("--base-url", default=None, help="OpenAI-compatible base URL (default $LOOM_BASE_URL)")
+    parser.add_argument("--api-key-env", default=None, help="env var holding the API key (default LOOM_API_KEY)")
+    parser.add_argument("--root", default=".", help="project root the agent works in")
+    parser.add_argument("--mode", choices=["watch", "steer", "pair"], default="steer")
+    parser.add_argument("--budget", type=int, default=131072, help="context budget for the gauge")
     args = parser.parse_args(argv)
 
     path = args.session if args.session else (DEMO_SESSION if args.demo else None)
+
+    if args.driver == "llm":
+        return run_llm_ui(args)
     if args.headless:
         print(summarize(run_headless(path)))
         return 0
     return asyncio.run(run_live(path, args.speed))
+
+
+def run_llm_ui(args) -> int:
+    from .driver.llm import LLMDriver
+    from .ui.app import LoomApp
+
+    if not args.task:
+        print("error: the llm driver needs a task: loom --driver llm 'fix the failing test'", file=sys.stderr)
+        return 2
+    driver = LLMDriver(
+        args.task,
+        model=args.model,
+        base_url=args.base_url,
+        api_key=args.api_key_env,
+        root=args.root,
+        budget=args.budget,
+        mode=args.mode,
+    )
+    app = LoomApp(driver)
+    app.run()
+    return 0
 
 
 if __name__ == "__main__":
