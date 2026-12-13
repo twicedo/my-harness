@@ -4,12 +4,12 @@ from __future__ import annotations
 
 from typing import ClassVar
 
-from rich.markup import escape
 from textual.app import ComposeResult
 from textual.screen import ModalScreen
 from textual.widgets import Footer, Static
 
 from ...state import AppState
+from .safe import esc
 
 
 class LedgerScreen(ModalScreen[None]):
@@ -48,7 +48,7 @@ def render_ledger(state: AppState) -> str:
         added, removed = totals.get(entry["path"], (0, 0))
         totals[entry["path"]] = (added + entry["added"], removed + entry["removed"])
     for path, (added, removed) in totals.items():
-        lines.append(f"[green]+{added}[/green] [red]−{removed}[/red]  {escape(path)}")
+        lines.append(f"[green]+{added}[/green] [red]−{removed}[/red]  {esc(path)}")
     lines.append("")
     lines.append(
         f"[dim]{len(state.ledger)} approved change(s) · "

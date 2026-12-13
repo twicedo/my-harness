@@ -35,7 +35,7 @@ async def test_hostile_bracket_text_renders_without_markup_error(tmp_path):
         await asyncio.sleep(0.3)
         await pilot.pause()
         thread = app.query_one("#thread")
-        assert HOSTILE_TEXT[:20] in thread.last_render
+        assert HOSTILE_TEXT[:20].replace("[", "\\[") in thread.last_render
         queue = app.query_one("#queue")
         assert "bash" in queue.last_render
         from loom.ui.widgets.modal import ApprovalModal, render_modal
@@ -50,7 +50,7 @@ def test_render_entries_pure_with_hostile_text():
     for kind in ("tool_call", "tool_result", "decision", "note", "narration", "edit", "whisper"):
         entry = ThreadEntry(session_time=1.0, event_id="e000001", kind=kind, text=HOSTILE_TEXT)
         rendered = render_entry(entry)
-        assert HOSTILE_TEXT[:12] in rendered
+        assert HOSTILE_TEXT[:12].replace("[", "\\[") in rendered
         assert rendered.count("[") >= 0
 
 

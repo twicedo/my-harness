@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-from rich.markup import escape
-
 from ...state import AppState
 from ..theme import color
-from .safe import SafeStatic
+from .safe import SafeStatic, esc
 
 HINT = "y allow · n deny · a always-allow · v view"
 
@@ -40,12 +38,12 @@ def render_queue(state: AppState, expanded: bool = False) -> str:
         badge = f"T{req.tier}"
         style = color("caution") if req.tier < 3 else color("error")
         marker = "▸" if i == 0 else " "
-        summary = escape(req.summary)
-        lines.append(f"[{style}]{marker} {escape(req.tool)}({summary}) [{badge}][/{style}]")
+        summary = esc(req.summary)
+        lines.append(f"[{style}]{marker} {esc(req.tool)}({summary}) [{badge}][/{style}]")
         if expanded:
             lines.append(
-                f"  [dim]request {escape(req.request_id)} · "
-                + (f"proposal {escape(req.proposal_id)}" if req.proposal_id else "no proposal")
+                f"  [dim]request {esc(req.request_id)} · "
+                + (f"proposal {esc(req.proposal_id)}" if req.proposal_id else "no proposal")
                 + "[/dim]"
             )
     lines.append(f"[dim]{HINT}[/dim]")

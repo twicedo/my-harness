@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-from rich.markup import escape
-
 from ...state import AppState
-from .safe import SafeStatic
+from .safe import SafeStatic, esc
 
 
 class FocusPane(SafeStatic, can_focus=True):
@@ -23,18 +21,18 @@ def render_focus(state: AppState) -> str:
     if state.focus_path is None:
         return "[dim]no file in attention — agent idle[/dim]"
     marker = "[yellow]● modified[/yellow]" if state.focus_modified else "[dim]○ unmodified[/dim]"
-    lines = [f"[bold]{escape(state.focus_path)}[/bold]  {marker}"]
+    lines = [f"[bold]{esc(state.focus_path)}[/bold]  {marker}"]
     ghost = state.ghost
     if ghost is not None:
         lines.append("")
         lines.append("[dim]┄┄ proposed edit (ghost) — y apply · n reject ┄┄[/dim]")
         for hunk in ghost.hunks:
             for old in hunk.old.splitlines():
-                lines.append(f"[red]- {escape(old)}[/red]")
+                lines.append(f"[red]- {esc(old)}[/red]")
             for new in hunk.new.splitlines():
-                lines.append(f"[green]+ {escape(new)}[/green]")
+                lines.append(f"[green]+ {esc(new)}[/green]")
         lines.append(
-            f"[dim]┄┄ {escape(ghost.path)} · +{ghost.added} −{ghost.removed} ┄┄[/dim]"
+            f"[dim]┄┄ {esc(ghost.path)} · +{ghost.added} −{ghost.removed} ┄┄[/dim]"
         )
     elif state.focus_modified:
         lines.append(f"[dim]last change: +{state.added} −{state.removed} this session[/dim]")

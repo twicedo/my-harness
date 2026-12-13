@@ -4,12 +4,12 @@ from __future__ import annotations
 
 from typing import ClassVar
 
-from rich.markup import escape
 from textual.app import ComposeResult
 from textual.screen import ModalScreen
 from textual.widgets import Footer, Static
 
 from ...state import AppState
+from .safe import esc
 
 
 class ScrubberScreen(ModalScreen[str | None]):
@@ -48,7 +48,7 @@ class ScrubberScreen(ModalScreen[str | None]):
         for i, cp in enumerate(cps):
             cursor = "▸" if i == self._index else " "
             cursor_style = "bold reverse" if i == self._index else "dim"
-            label = escape(cp.label) or "(checkpoint)"
+            label = esc(cp.label) or "(checkpoint)"
             forks = [
                 f for f in self._state.forks if f["checkpoint_id"] == cp.checkpoint_id
             ]

@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-from rich.markup import escape
-
 from ...state import AppState
 from ..theme import color
-from .safe import SafeStatic
+from .safe import SafeStatic, esc
 
 SPINNER_FRAMES = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 
@@ -40,7 +38,7 @@ def render_lattice(state: AppState, frame: int = 0) -> str:
         elapsed = ""
         if step.status != "pending" and step.elapsed_s is not None:
             elapsed = f"{step.elapsed_s:.0f}s"
-        title = escape(step.title)
+        title = esc(step.title)
         if step.status == "pending":
             title = f"[dim]{title}[/dim]"
         lines.append(f"[{style}]{glyph}[/{style}] {title} [dim]{elapsed:>6}[/dim]")

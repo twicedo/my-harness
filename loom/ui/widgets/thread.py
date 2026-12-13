@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-from rich.markup import escape
-
 from ...state import AppState, ThreadEntry
 from ..theme import color
-from .safe import SafeStatic
+from .safe import SafeStatic, esc
 
 MAX_LINES = 200
 
@@ -68,7 +66,7 @@ def render_thread(state: AppState, max_lines: int = MAX_LINES, density: Narratio
 
 def render_entry(entry: ThreadEntry) -> str:
     ts = f"[dim]{entry.session_time:7.1f}[/dim]"
-    text = escape(entry.text)
+    text = esc(entry.text)
     if entry.kind == "tool_call":
         return f"{ts}  [{color('tool')}]{TOOL_GLYPH} tool[/{color('tool')}] {text}"
     if entry.kind == "tool_result":
